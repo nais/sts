@@ -4,6 +4,7 @@ config:
   bindAddress: :8080
   internalBindAddress: :8081
   databaseUrl: ""
+  encryptionKeyFile: /etc/sts-encryption/key
   logLevel: info
   logFormat: json
   authorizationServer:

@@ -4,6 +4,10 @@ set -euo pipefail
 
 mise run //:dev:k3d
 mise run //sts-operator:k3d:sample
+# config.k3d.yaml reads this key relative to sts-authserver/.
+if [[ ! -e sts-authserver/encryption.key ]]; then
+  (umask 077 && openssl rand -base64 32 > sts-authserver/encryption.key)
+fi
 docker compose -f sts-authserver/docker-compose.yaml up -d --wait postgres mock-oauth-server
 
 # The mock image has no healthcheck, so wait until the subject issuer answers discovery.

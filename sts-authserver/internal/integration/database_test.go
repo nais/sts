@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 func TestNewPoolMigratesPostgres(t *testing.T) {
@@ -189,8 +191,10 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 
 	ctx := t.Context()
-	st, err := keystore.New(ctx, pool, time.Minute)
+	key := newEncryptionKey()
+	st, err := keystore.New(ctx, pool, time.Minute, key)
 	require.NoError(t, err)
+	assertEncryptedSigningKeys(t, pool)
 
 	_, err = st.Signer()
 	require.NoError(t, err)
@@ -206,7 +210,7 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 	}
 
 	// A second replica must load the existing keys instead of creating another set.
-	second, err := keystore.New(ctx, pool, time.Minute)
+	second, err := keystore.New(ctx, pool, time.Minute, key)
 	require.NoError(t, err)
 	secondKeys, err := second.PublicKeys()
 	require.NoError(t, err)
@@ -214,6 +218,12 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 		[]string{keys.Keys[0].KeyID, keys.Keys[1].KeyID, keys.Keys[2].KeyID},
 		[]string{secondKeys.Keys[0].KeyID, secondKeys.Keys[1].KeyID, secondKeys.Keys[2].KeyID},
 	)
+
+	// A replica with another encryption key must fail without replacing the stored keys.
+	before := readSigningKeyRow(t, pool)
+	_, err = keystore.New(ctx, pool, time.Minute, newEncryptionKey())
+	require.ErrorContains(t, err, "decrypt")
+	require.Equal(t, before, readSigningKeyRow(t, pool))
 
 	// Force expiry and rotate concurrently. The advisory lock must allow exactly
 	// one rotation while both replicas refresh to the same three-key snapshot.
@@ -248,9 +258,27 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 	require.Equal(t, keys.Keys[1].KeyID, rotatedKeys.Keys[0].KeyID)
 	require.Equal(t, keys.Keys[2].KeyID, rotatedKeys.Keys[1].KeyID)
 
+	assertEncryptedSigningKeys(t, pool)
+
 	var rows int
 	require.NoError(t, pool.QueryRow(ctx, "SELECT COUNT(*) FROM rotatable_signing_keys").Scan(&rows))
 	require.Equal(t, 1, rows)
+}
+
+func readSigningKeyRow(t *testing.T, pool *pgxpool.Pool) sqlgen.RotatableSigningKey {
+	t.Helper()
+	row, err := sqlgen.New(pool).GetSigningKeySet(t.Context())
+	require.NoError(t, err)
+	return row
+}
+
+func assertEncryptedSigningKeys(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	row := readSigningKeyRow(t, pool)
+	for _, value := range [][]byte{row.PreviousKey, row.CurrentKey, row.NextKey} {
+		require.False(t, json.Valid(value), "signing key is stored as plaintext JSON")
+		require.Greater(t, len(value), chacha20poly1305.NonceSizeX+chacha20poly1305.Overhead)
+	}
 }
 
 func testCachedClientStore(t *testing.T, pool *pgxpool.Pool) {

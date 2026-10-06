@@ -4,6 +4,8 @@ package integration
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -11,6 +13,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -25,6 +29,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 var signer = func() *jwk.Signer {
@@ -195,9 +200,15 @@ func startSts(t testing.TB, oauthServer testServer, opts ...func(*oauth.Authoriz
 	}
 	authCfg.TokenExpiry = fixtures.TokenExpiry
 
+	keyPath := filepath.Join(t.TempDir(), "encryption.key")
+	if err := os.WriteFile(keyPath, []byte(base64.StdEncoding.EncodeToString(newEncryptionKey())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	cfg := stsserver.Config{
 		BindAddress:               addr,
 		DatabaseURL:               dsn,
+		EncryptionKeyFile:         keyPath,
 		InternalBindAddress:       internalAddr,
 		LogLevel:                  slog.LevelDebug,
 		LogFormat:                 "text",
@@ -320,4 +331,10 @@ func getFreePort(t testing.TB) int {
 	}
 	defer ioconvenience.Close(l)
 	return l.Addr().(*net.TCPAddr).Port
+}
+
+func newEncryptionKey() []byte {
+	key := make([]byte, chacha20poly1305.KeySize)
+	_, _ = rand.Read(key)
+	return key
 }

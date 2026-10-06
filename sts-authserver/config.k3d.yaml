@@ -4,6 +4,7 @@ databaseUrl: postgres://postgres:postgres@localhost:5432/sts?sslmode=disable
 additionalCAFile: ../sts-operator/.local/ca.crt
 logLevel: info
 logFormat: text
+encryptionKeyFile: encryption.key
 
 authorizationServer:
   issuer: http://localhost:8080

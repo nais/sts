@@ -26,6 +26,7 @@ The Helm chart's `config` values map verbatim to this file's fields.
 | `internalBindAddress`                             | `:8081`   |          | Nonempty.                                                     | Internal health and metrics listener.                                                          |
 | `databaseUrl`                                     |           | Yes      | Nonempty unless supplied through `DATABASE_URL`.              | PostgreSQL connection URL; overridden by nonempty `DATABASE_URL`.                              |
 | `logLevel`                                        | `info`    |          |                                                               | Log level.                                                                                     |
+| `encryptionKeyFile`                               |           | Yes      | Readable file containing a base64-encoded 32-byte key.         | Path to the key used to encrypt signing keys in PostgreSQL.                                    |
 | `logFormat`                                       | `text`    |          | `text` or `json`.                                             | Log format.                                                                                    |
 | `additionalCAFile`                                | empty     |          | Path to a PEM file, or empty.                                 | Supplements system roots for local k3d. Upstream TLS verification stays enabled.               |
 | `authorizationServer.issuer`                      |           | Yes      | HTTPS, or HTTP on localhost/loopback.                         | STS issuer URL.                                                                                |
@@ -47,6 +48,25 @@ The Helm chart's `config` values map verbatim to this file's fields.
 | `environments[].registrator.subject`              |           | Yes      | Nonempty.                                                     | Subject of the registrator's bearer token.                                                     |
 | `environments[].registrator.registratorJwksUri`   |           | Yes      | HTTPS, or HTTP on localhost/loopback.                         | URL of the public keys used to verify software statements.                                     |
 | `environments[].registrator.signingAlg`           |           | Yes      | RS256/384/512, PS256/384/512, or ES256/384/512.               | Required software-statement signing algorithm.                                                 |
+
+## Signing-key encryption
+
+The key file contains a base64-encoded 32-byte key, which STS reads once at startup.
+All replicas that share a database must use the same encryption key.
+Local setup creates the file only when absent.
+
+The Helm chart generates the key on first install and stores it in the Secret `<fullname>-encryption-key`.
+Later upgrades reuse the stored key, and Helm keeps the Secret when the release is uninstalled.
+Deleting the Secret makes the next upgrade generate a new key, which cannot decrypt the stored signing keys.
+
+A wrong encryption key causes startup to fail without replacing stored signing keys.
+Rotation errors stop the affected process.
+Request-triggered reload errors fail that request without an immediate process exit.
+
+If STS cannot decrypt the stored signing keys, delete the signing-key row with `DELETE FROM rotatable_signing_keys;`.
+STS then generates new keys with the current encryption key.
+Tokens signed with the deleted keys fail verification once recipients refresh the JWKS.
+The same reset applies after restoring a database backup into a deployment with another key.
 
 ## Helm database credentials
 

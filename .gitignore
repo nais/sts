@@ -6,4 +6,5 @@ benchmark-report/
 bin/
 
 /sts-authserver/config.yaml
+/sts-authserver/encryption.key
 /sts-operator/.local/
