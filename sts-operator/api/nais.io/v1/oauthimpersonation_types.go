@@ -3,6 +3,7 @@ package nais_io_v1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 func init() {
@@ -45,9 +46,15 @@ type OAuthImpersonationSpec struct {
 	AllowedSubjects []string `json:"allowedSubjects"`
 }
 
+// ObservedImpersonation identifies a version of an OAuthImpersonation.
+type ObservedImpersonation struct {
+	UID        types.UID `json:"uid"`
+	Generation int64     `json:"generation"`
+}
+
 // OAuthImpersonationStatus defines the observed state of OAuthImpersonation.
 type OAuthImpersonationStatus struct {
-	// SynchronizationTimestamp is the time of the last successful reconciliation.
+	// SynchronizationTimestamp is when the last registered generation was observed as ready.
 	// +optional
 	SynchronizationTimestamp *metav1.Time `json:"synchronizationTimestamp,omitempty"`
 	// Conditions describe the observed state. Ready reports the outcome of the

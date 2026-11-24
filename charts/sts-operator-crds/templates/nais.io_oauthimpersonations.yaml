@@ -126,7 +126,7 @@ spec:
                     - type
                   x-kubernetes-list-type: map
                 synchronizationTimestamp:
-                  description: SynchronizationTimestamp is the time of the last successful reconciliation.
+                  description: SynchronizationTimestamp is when the last registered generation was observed as ready.
                   format: date-time
                   type: string
               type: object
