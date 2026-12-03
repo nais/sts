@@ -7,6 +7,9 @@ type ClientRegistration struct {
 type ClientRegistrationResponse struct {
 	ClientRegistration
 	ClientID string `json:"client_id"`
+	// Changed is true if STS inserted or updated the stored registration.
+	// It is false if the registration was already up to date.
+	Changed bool `json:"changed"`
 }
 
 type SoftwareStatement struct {
