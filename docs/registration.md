@@ -108,20 +108,19 @@ Omit `roles` or supply `"roles": []` to grant access without a `urn:nais:roles` 
 
 ### Allowed impersonators
 
-A client can allow a person to act as it by adding issuer-qualified subjects to
-its software statement's `authorization_policy`:
+A client can allow a person to act as it by adding subjects to its software
+statement's `authorization_policy`:
 
 ```json
 {
-  "allowed_impersonators": [
-    {"issuer": "https://identity.example.com", "subject": "person-123"}
-  ]
+  "allowed_impersonators": ["person-123"]
 }
 ```
 
-Both values are required and compared exactly against the verified client
-assertion's `iss` and `sub`. The client's environment must also configure that
-issuer with `mode: impersonation`. An absent or empty list denies impersonation.
+Each value is compared exactly against the verified client assertion's `sub`.
+The assertion's issuer must be configured with `mode: impersonation` and
+referenced by the client's environment. An absent or empty list denies
+impersonation.
 
 ### Public key
 

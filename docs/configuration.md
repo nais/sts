@@ -169,7 +169,7 @@ not change the subject of the token being exchanged or the issued token's `sub`.
 A verified issuer selects global authentication rules. Definitions are discovered
 and trusted for token verification only when referenced by an environment.
 After resolving the client, its environment must reference that issuer;
-impersonation additionally requires the client's issuer/subject allowlist. An issuer trusted in `dev` alone cannot
+impersonation additionally requires the assertion's subject in the client's allowed impersonators. An issuer trusted in `dev` alone cannot
 act as a `prod` client.
 
 Registration bearer tokens must match the issuer referenced by
