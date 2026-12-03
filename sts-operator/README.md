@@ -52,6 +52,11 @@ the impersonation, so an impersonation without a matching client has no
 status. The operator sets the OAuthClient as owner, so deleting the client
 deletes its impersonation.
 
+After a successful registration, the OAuthClient's
+`status.impersonation.subjectCount` reports how many subjects may impersonate
+it; `kubectl get oauthclients -o wide` shows it in the `Impersonators` column.
+The field is unset when no impersonation is registered.
+
 ## Migration status
 
 The operator creates application configuration in the same namespace, in the

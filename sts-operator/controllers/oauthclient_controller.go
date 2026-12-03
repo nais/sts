@@ -139,8 +139,6 @@ func (r *OAuthClientReconciler) reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, err
 	}
 
-	oauthClient.Status.ObservedImpersonation = impersonationRef(impersonation)
-
 	// Publish the impersonation outcome before marking the client ready.
 	if err := r.updateImpersonation(ctx, &oauthClient, impersonation, condition); err != nil {
 		return ctrl.Result{}, fmt.Errorf("updating impersonation: %w", err)
@@ -176,12 +174,12 @@ func (r *OAuthClientReconciler) getImpersonation(ctx context.Context, req ctrl.R
 	return &impersonation, nil
 }
 
-// impersonationRef identifies the impersonation's current version, or returns nil.
-func impersonationRef(impersonation *stsv1.OAuthImpersonation) *stsv1.ObservedImpersonation {
+// impersonationStatus summarizes the registered impersonation, or returns nil if none was registered.
+func impersonationStatus(impersonation *stsv1.OAuthImpersonation) *stsv1.ImpersonationStatus {
 	if impersonation == nil {
 		return nil
 	}
-	return &stsv1.ObservedImpersonation{UID: impersonation.UID, Generation: impersonation.Generation}
+	return &stsv1.ImpersonationStatus{SubjectCount: len(impersonation.Spec.AllowedSubjects)}
 }
 
 // updateImpersonation makes the OAuthClient own the impersonation and copies
@@ -217,13 +215,7 @@ func (r *OAuthClientReconciler) ensureImpersonationOwned(ctx context.Context, oa
 // setImpersonationReady copies the client's Ready condition to the impersonation, skipping unchanged status.
 func (r *OAuthClientReconciler) setImpersonationReady(ctx context.Context, impersonation *stsv1.OAuthImpersonation, condition metav1.Condition) error {
 	condition.ObservedGeneration = impersonation.GetGeneration()
-	previous := meta.FindStatusCondition(impersonation.Status.Conditions, stsv1.ConditionReady)
-	becameReady := condition.Status == metav1.ConditionTrue && (impersonation.Status.SynchronizationTimestamp == nil ||
-		previous == nil || previous.Status != metav1.ConditionTrue || previous.ObservedGeneration != condition.ObservedGeneration)
-	if becameReady {
-		impersonation.Status.SynchronizationTimestamp = new(metav1.Now())
-	}
-	if !meta.SetStatusCondition(&impersonation.Status.Conditions, condition) && !becameReady {
+	if !meta.SetStatusCondition(&impersonation.Status.Conditions, condition) {
 		return nil
 	}
 	if err := r.Status().Update(ctx, impersonation); err != nil {
@@ -244,6 +236,7 @@ func (r *OAuthClientReconciler) synchronize(ctx context.Context, req ctrl.Reques
 	}
 	// Retain the registration ID even if ConfigMap reconciliation fails, so finalization can clean it up.
 	oauthClient.Status.ClientID = registration.ClientID
+	oauthClient.Status.Impersonation = impersonationStatus(impersonation)
 
 	if registration.Changed {
 		log.Info(fmt.Sprintf("registered %q with STS", registration.ClientID))

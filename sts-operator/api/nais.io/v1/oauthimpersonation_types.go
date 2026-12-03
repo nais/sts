@@ -3,7 +3,6 @@ package nais_io_v1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 func init() {
@@ -16,7 +15,6 @@ func init() {
 // +genclient
 // +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status"
 // +kubebuilder:printcolumn:name="Created",type="date",JSONPath=".metadata.creationTimestamp"
-// +kubebuilder:printcolumn:name="Synced",type="date",JSONPath=".status.synchronizationTimestamp"
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 
@@ -48,17 +46,8 @@ type OAuthImpersonationSpec struct {
 	AllowedSubjects []string `json:"allowedSubjects"`
 }
 
-// ObservedImpersonation identifies a version of an OAuthImpersonation.
-type ObservedImpersonation struct {
-	UID        types.UID `json:"uid"`
-	Generation int64     `json:"generation"`
-}
-
 // OAuthImpersonationStatus defines the observed state of OAuthImpersonation.
 type OAuthImpersonationStatus struct {
-	// SynchronizationTimestamp is when the last registered generation was observed as ready.
-	// +optional
-	SynchronizationTimestamp *metav1.Time `json:"synchronizationTimestamp,omitempty"`
 	// Conditions describe the observed state. Ready mirrors the outcome of the
 	// OAuthClient's last synchronization; it applies to the current spec only when its
 	// observedGeneration matches metadata.generation.

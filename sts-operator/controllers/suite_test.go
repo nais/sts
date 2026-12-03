@@ -286,7 +286,6 @@ func TestOAuthClientReconciler(t *testing.T) {
 				return
 			}
 			assert.True(c, meta.IsStatusConditionTrue(obj.Status.Conditions, stsv1.ConditionReady))
-			assert.NotNil(c, obj.Status.SynchronizationTimestamp)
 			owned, err := controllerutil.HasOwnerReference(obj.OwnerReferences, oauthClient, scheme)
 			assert.NoError(c, err)
 			assert.True(c, owned, "OAuthImpersonation should be owned by OAuthClient")
@@ -300,7 +299,7 @@ func TestOAuthClientReconciler(t *testing.T) {
 		require.EventuallyWithT(t, func(c *assert.CollectT) {
 			var obj stsv1.OAuthClient
 			if assert.NoError(c, k8sClient.Get(ctx, key, &obj)) {
-				assert.Nil(c, obj.Status.ObservedImpersonation)
+				assert.Nil(c, obj.Status.Impersonation)
 			}
 		}, reconcileTimeout, pollInterval)
 

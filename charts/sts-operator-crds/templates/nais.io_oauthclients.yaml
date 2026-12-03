@@ -30,6 +30,10 @@ spec:
           name: ConfigMap
           priority: 1
           type: string
+        - jsonPath: .status.impersonation.subjectCount
+          name: Impersonators
+          priority: 1
+          type: integer
       name: v1
       schema:
         openAPIV3Schema:
@@ -179,23 +183,16 @@ spec:
                   x-kubernetes-list-map-keys:
                     - type
                   x-kubernetes-list-type: map
-                observedImpersonation:
+                impersonation:
                   description: |-
-                    ObservedImpersonation identifies the OAuthImpersonation included in the
-                    last successful registration; unset when none was included.
+                    Impersonation summarizes the OAuthImpersonation included in the last
+                    successful registration; unset when none was included.
                   properties:
-                    generation:
-                      format: int64
+                    subjectCount:
+                      description: SubjectCount is the number of subjects allowed to impersonate the client.
                       type: integer
-                    uid:
-                      description: |-
-                        UID is a type that holds unique ID values, including UUIDs.  Because we
-                        don't ONLY use UUIDs, this is an alias to string.  Being a type captures
-                        intent and helps make sure that UIDs and names do not get conflated.
-                      type: string
                   required:
-                    - generation
-                    - uid
+                    - subjectCount
                   type: object
               type: object
           required:

@@ -159,24 +159,25 @@ func TestReconcileImpersonation(t *testing.T) {
 	owner := rt.get()
 	require.Len(t, getImpersonation().OwnerReferences, 1)
 	assert.Equal(t, owner.UID, getImpersonation().OwnerReferences[0].UID)
+	assert.Nil(t, owner.Status.Impersonation)
 
 	// A successful registration records the impersonation on both resources.
 	rt.stub.failRegister.Store(false)
 	_, err = rt.reconcile()
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), rt.stub.registrations.Load())
-	assert.Equal(t, &stsv1.ObservedImpersonation{UID: "impersonation-uid", Generation: 1}, rt.get().Status.ObservedImpersonation)
+	assert.Equal(t, &stsv1.ImpersonationStatus{SubjectCount: 1}, rt.get().Status.Impersonation)
 	assertImpersonationReady(metav1.ConditionTrue, stsv1.ReasonSucceeded, messageSucceeded)
-	assert.NotNil(t, getImpersonation().Status.SynchronizationTimestamp)
 
 	// A changed impersonation syncs within the interval.
 	changed := getImpersonation()
 	changed.Generation = 2
+	changed.Spec.AllowedSubjects = []string{"alice", "bob"}
 	require.NoError(t, rt.client.Update(rt.ctx, changed))
 	_, err = rt.reconcile()
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), rt.stub.registrations.Load())
-	assert.Equal(t, int64(2), rt.get().Status.ObservedImpersonation.Generation)
+	assert.Equal(t, &stsv1.ImpersonationStatus{SubjectCount: 2}, rt.get().Status.Impersonation)
 	assertImpersonationReady(metav1.ConditionTrue, stsv1.ReasonSucceeded, messageSucceeded)
 
 	// Periodic reconciliation registers again without writing unchanged status.
