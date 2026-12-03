@@ -14,6 +14,9 @@ else
   if [[ ! -e "${CONFIG_FILE}" ]]; then
     cp config.example.yaml "${CONFIG_FILE}"
   fi
+  if [[ ! -e encryption.key ]]; then
+    (umask 077 && openssl rand -base64 32 > encryption.key)
+  fi
   docker compose up -d --wait
   go run ./cmd/setup_local_env
 fi

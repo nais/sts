@@ -34,6 +34,7 @@ func TestLoadFileUsesDefaults(t *testing.T) {
 }
 
 const testConfig = `databaseUrl: postgres://localhost/sts
+encryptionKeyFile: unused-key-file
 authorizationServer:
   issuer: https://sts.example
   clientAuthIssuers:
@@ -166,4 +167,37 @@ func TestLoadFileAdditionalCAFile(t *testing.T) {
 	cfg, err = loadFile(writeConfig(t, base+"additionalCAFile: /etc/ssl/k3d-ca.pem\n"))
 	require.NoError(t, err)
 	assert.Equal(t, "/etc/ssl/k3d-ca.pem", cfg.AdditionalCAFile)
+}
+
+func TestLoadFileRequiresEncryptionKeyFile(t *testing.T) {
+	_, err := loadFile(writeConfig(t, strings.Replace(testConfig, "encryptionKeyFile: unused-key-file\n", "", 1)))
+	require.ErrorContains(t, err, "encryption key file must not be empty")
+}
+
+func TestReadEncryptionKey(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		contents *string
+		want     []byte
+		wantErr  string
+	}{
+		{name: "base64 with trailing newline", contents: new("c2VjcmV0\n"), want: []byte("secret")},
+		{name: "missing file", wantErr: "read encryption key file"},
+		{name: "invalid base64", contents: new("secret-value!"), wantErr: "decode encryption key file"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "key")
+			if tt.contents != nil {
+				require.NoError(t, os.WriteFile(path, []byte(*tt.contents), 0o600))
+			}
+			key, err := Config{EncryptionKeyFile: path}.readEncryptionKey()
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), "secret-value")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, key)
+		})
+	}
 }

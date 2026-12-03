@@ -29,6 +29,15 @@ helm template authserver ../charts/sts-authserver --set postgresqlEnabled=false 
       contains("databaseUrl: postgres://external/app"))
   ' >/dev/null
 
+# The chart generates a 32-byte encryption key and mounts it at the configured path.
+helm template authserver ../charts/sts-authserver | yq -o=json | jq -s -e '
+    ([.[] | select(.kind == "Secret" and .metadata.name == "authserver-sts-encryption-key")][0]) as $secret |
+    ($secret.stringData.key | test("^[A-Za-z0-9+/]{43}=$")) and
+    $secret.metadata.annotations["helm.sh/resource-policy"] == "keep" and
+    ([.[] | select(.kind == "Deployment")][0].spec.template.spec.volumes |
+      any(.secret.secretName == $secret.metadata.name))
+  ' >/dev/null
+
 # Parse the embedded application config, not just the Kubernetes manifest.
 config_dir=$(mktemp -d)
 trap 'rm -rf "$config_dir"' EXIT

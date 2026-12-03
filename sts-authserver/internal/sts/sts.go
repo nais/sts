@@ -31,6 +31,11 @@ func Run(ctx context.Context, cfg Config) error {
 
 	setupLogger(cfg)
 
+	encryptionKey, err := cfg.readEncryptionKey()
+	if err != nil {
+		return err
+	}
+
 	metricsProvider, err := stsmetrics.NewProvider()
 	if err != nil {
 		return err
@@ -53,7 +58,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer clientStore.Close()
 
-	keyStore, err := keystore.New(ctx, pool, cfg.AuthorizationServerConfig.TokenExpiry)
+	keyStore, err := keystore.New(ctx, pool, cfg.AuthorizationServerConfig.TokenExpiry, encryptionKey)
 	if err != nil {
 		return err
 	}

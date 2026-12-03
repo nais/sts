@@ -1,6 +1,7 @@
 package keystore
 
 import (
+	"crypto/cipher"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,7 +35,7 @@ func generateSigningKeys() (*signingKeys, error) {
 // TODO: any better way to do this? the anonymous struct is there just to have the name in ther err?
 // TODO: also do we really need all the validation here? i.e. should we just trust the db to have valid keys on insert?
 // TODO: maybe the validation should just be a test for the rotate function?
-func signingKeysFromRow(row sqlgen.RotatableSigningKey) (*signingKeys, error) {
+func signingKeysFromRow(row sqlgen.RotatableSigningKey, aead cipher.AEAD) (*signingKeys, error) {
 	var keys signingKeys
 	for _, field := range []struct {
 		name string
@@ -45,7 +46,11 @@ func signingKeysFromRow(row sqlgen.RotatableSigningKey) (*signingKeys, error) {
 		{name: "previous", raw: row.PreviousKey, key: &keys.previous},
 		{name: "next", raw: row.NextKey, key: &keys.next},
 	} {
-		if err := json.Unmarshal(field.raw, field.key); err != nil {
+		plaintext, err := decrypt(aead, field.raw)
+		if err != nil {
+			return nil, fmt.Errorf("decrypt %s key: %w", field.name, err)
+		}
+		if err := json.Unmarshal(plaintext, field.key); err != nil {
 			return nil, fmt.Errorf("unmarshal %s key: %w", field.name, err)
 		}
 		if field.key.Key == nil {
