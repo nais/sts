@@ -2,7 +2,6 @@ package keystore
 
 import (
 	"crypto/cipher"
-	"crypto/rand"
 	"testing"
 	"time"
 
@@ -36,7 +35,7 @@ func TestSigningKeysFromRow(t *testing.T) {
 			row: sqlgen.RotatableSigningKey{PreviousKey: previous, CurrentKey: current, NextKey: next},
 		},
 		"malformed key": {
-			row:     sqlgen.RotatableSigningKey{PreviousKey: previous, CurrentKey: encryptTestData(t, aead, []byte("{")), NextKey: next},
+			row:     sqlgen.RotatableSigningKey{PreviousKey: previous, CurrentKey: encrypt(aead, []byte("{")), NextKey: next},
 			wantErr: "unmarshal current key",
 		},
 		"plaintext key rejected": {
@@ -79,15 +78,7 @@ func TestNewRejectsWrongKeyLengthBeforeDatabaseAccess(t *testing.T) {
 
 func encryptTestKey(t *testing.T, aead cipher.AEAD, key jwk.Key) []byte {
 	t.Helper()
-	return encryptTestData(t, aead, marshalKey(t, key))
-}
-
-func encryptTestData(t *testing.T, aead cipher.AEAD, data []byte) []byte {
-	t.Helper()
-	nonce := make([]byte, aead.NonceSize())
-	_, err := rand.Read(nonce)
-	require.NoError(t, err)
-	return aead.Seal(nonce, nonce, data, nil)
+	return encrypt(aead, marshalKey(t, key))
 }
 
 func marshalKey(t *testing.T, key jwk.Key) []byte {

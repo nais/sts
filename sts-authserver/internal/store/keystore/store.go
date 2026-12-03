@@ -3,7 +3,6 @@ package keystore
 import (
 	"context"
 	"crypto/cipher"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"time"
@@ -218,11 +217,7 @@ func (s *Store) encryptKey(key jwk.Key) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	nonce := make([]byte, s.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, fmt.Errorf("generate signing key nonce: %w", err)
-	}
-	return s.aead.Seal(nonce, nonce, plaintext, nil), nil
+	return encrypt(s.aead, plaintext), nil
 }
 
 func (s *Store) withSigningKeyLock(ctx context.Context, fn func(context.Context, *sqlgen.Queries) error) error {

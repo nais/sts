@@ -66,15 +66,6 @@ func signingKeysFromRow(row sqlgen.RotatableSigningKey, aead cipher.AEAD) (*sign
 	return &keys, nil
 }
 
-// decrypt opens a ciphertext prefixed with its nonce.
-func decrypt(aead cipher.AEAD, ciphertext []byte) ([]byte, error) {
-	if len(ciphertext) < aead.NonceSize()+aead.Overhead() {
-		return nil, errors.New("ciphertext is too short")
-	}
-	nonce, sealed := ciphertext[:aead.NonceSize()], ciphertext[aead.NonceSize():]
-	return aead.Open(nil, nonce, sealed, nil)
-}
-
 func (k signingKeys) rotate() (*signingKeys, error) {
 	next, err := jwk.Generate()
 	if err != nil {
