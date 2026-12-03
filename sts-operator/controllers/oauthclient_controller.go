@@ -252,8 +252,8 @@ func makeSoftwareStatement(oauthClient *stsv1.OAuthClient, impersonation *stsv1.
 		}
 		for _, workload := range acl.Workloads {
 			clients = append(clients, stsapi.AuthorizedClient{
-				Client: stsapi.Client{Namespace: acl.Team, Name: workload.Name},
-				Roles:  workload.Roles,
+				Namespace: acl.Team, Name: workload.Name,
+				Roles: workload.Roles,
 			})
 		}
 	}
