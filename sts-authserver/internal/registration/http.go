@@ -60,14 +60,13 @@ func (a *Api) PostEndpoint() nethttp.HandlerFunc {
 			return err
 		}
 
-		level := slog.LevelDebug
+		level, message := slog.LevelDebug, "client unchanged"
 		if changed {
-			level = slog.LevelInfo
+			level, message = slog.LevelInfo, "client registered"
 		}
-		slog.Log(r.Context(), level, "client registered",
+		slog.Log(r.Context(), level, message,
 			slog.String("client_id", string(clientID)),
 			slog.String("registrator_issuer", registrator.AuthIssuer),
-			slog.Bool("changed", changed),
 		)
 
 		http.WriteJSON(w, r, &api.ClientRegistrationResponse{

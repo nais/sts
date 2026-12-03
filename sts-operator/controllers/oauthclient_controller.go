@@ -62,8 +62,12 @@ func (r *OAuthClientReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			return !slices.Equal(e.ObjectOld.GetFinalizers(), e.ObjectNew.GetFinalizers())
 		},
 	}
+	clientEvents := predicate.Or(
+		predicate.GenerationChangedPredicate{},
+		finalizersChanged,
+	)
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&stsv1.OAuthClient{}, builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, finalizersChanged))).
+		For(&stsv1.OAuthClient{}, builder.WithPredicates(clientEvents)).
 		WithOptions(opts).
 		Complete(r)
 }
