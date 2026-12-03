@@ -210,9 +210,17 @@ func newSyncedOAuthClient() *stsv1.OAuthClient {
 		Generation: 1,
 		Finalizers: []string{finalizer},
 		Spec:       stsv1.OAuthClientSpec{ConfigMapName: "new-config"},
-		Status:     stsv1.OAuthClientStatus{ClientID: "existing-client"},
+		Status: stsv1.OAuthClientStatus{
+			ClientID: "existing-client",
+			Conditions: []metav1.Condition{{
+				Type:               stsv1.ConditionReady,
+				Status:             metav1.ConditionTrue,
+				Reason:             stsv1.ReasonSucceeded,
+				Message:            messageSucceeded,
+				ObservedGeneration: 1,
+			}},
+		},
 	}
-	ready(oauthClient)
 	return oauthClient
 }
 

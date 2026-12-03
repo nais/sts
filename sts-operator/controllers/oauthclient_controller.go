@@ -13,8 +13,6 @@ import (
 	stsapi "github.com/nais/sts/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	kevents "k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -122,15 +120,17 @@ func (r *OAuthClientReconciler) reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, nil
 	}
 
-	impersonation, err := r.getImpersonation(ctx, req)
+	impersonation, err := r.getImpersonation(ctx, req.NamespacedName)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("getting impersonation: %w", err)
 	}
+
 	previousStatus := oauthClient.Status.DeepCopy()
-	changed, condition, err := r.synchronize(ctx, req, &oauthClient, impersonation)
-	if err != nil {
-		err = fmt.Errorf("synchronize: %w", err)
-		if impersonationErr := r.updateImpersonation(ctx, &oauthClient, impersonation, condition); impersonationErr != nil {
+	changed, syncErr := r.synchronize(ctx, &oauthClient, impersonation)
+	ready := setReadyCondition(&oauthClient, syncErr)
+	if syncErr != nil {
+		err := fmt.Errorf("synchronize: %w", syncErr)
+		if impersonationErr := r.updateImpersonation(ctx, &oauthClient, impersonation, ready); impersonationErr != nil {
 			err = errors.Join(err, fmt.Errorf("updating impersonation: %w", impersonationErr))
 		}
 		if statusErr := r.Status().Update(ctx, &oauthClient); statusErr != nil {
@@ -140,7 +140,7 @@ func (r *OAuthClientReconciler) reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	// Publish the impersonation outcome before marking the client ready.
-	if err := r.updateImpersonation(ctx, &oauthClient, impersonation, condition); err != nil {
+	if err := r.updateImpersonation(ctx, &oauthClient, impersonation, ready); err != nil {
 		return ctrl.Result{}, fmt.Errorf("updating impersonation: %w", err)
 	}
 
@@ -161,78 +161,21 @@ func (r *OAuthClientReconciler) reconcile(ctx context.Context, req ctrl.Request)
 	return ctrl.Result{RequeueAfter: r.Config.SyncInterval}, nil
 }
 
-// getImpersonation returns the OAuthImpersonation with the client's name, or nil
-// if it does not exist or is being deleted.
-func (r *OAuthClientReconciler) getImpersonation(ctx context.Context, req ctrl.Request) (*stsv1.OAuthImpersonation, error) {
-	var impersonation stsv1.OAuthImpersonation
-	if err := r.Get(ctx, req.NamespacedName, &impersonation); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	if !impersonation.DeletionTimestamp.IsZero() {
-		return nil, nil
-	}
-	return &impersonation, nil
-}
-
-// impersonationStatus summarizes the registered impersonation, or returns nil if none was registered.
-func impersonationStatus(impersonation *stsv1.OAuthImpersonation) *stsv1.ImpersonationStatus {
-	if impersonation == nil {
-		return nil
-	}
-	return &stsv1.ImpersonationStatus{SubjectCount: len(impersonation.Spec.AllowedSubjects)}
-}
-
-// updateImpersonation makes the OAuthClient own the impersonation and copies
-// the client's Ready condition to it.
-func (r *OAuthClientReconciler) updateImpersonation(ctx context.Context, oauthClient *stsv1.OAuthClient, impersonation *stsv1.OAuthImpersonation, condition metav1.Condition) error {
-	if impersonation == nil {
-		return nil
-	}
-	if err := r.ensureImpersonationOwned(ctx, oauthClient, impersonation); err != nil {
-		return err
-	}
-	return r.setImpersonationReady(ctx, impersonation, condition)
-}
-
-// ensureImpersonationOwned lets garbage collection delete the impersonation with its OAuthClient.
-func (r *OAuthClientReconciler) ensureImpersonationOwned(ctx context.Context, oauthClient *stsv1.OAuthClient, impersonation *stsv1.OAuthImpersonation) error {
-	owned, err := controllerutil.HasOwnerReference(impersonation.OwnerReferences, oauthClient, r.Scheme)
-	if err != nil {
-		return fmt.Errorf("checking owner reference: %w", err)
-	}
-	if owned {
-		return nil
-	}
-	if err := controllerutil.SetOwnerReference(oauthClient, impersonation, r.Scheme); err != nil {
-		return fmt.Errorf("setting owner reference: %w", err)
-	}
-	if err := r.Update(ctx, impersonation); err != nil {
-		return fmt.Errorf("updating owner reference: %w", err)
-	}
-	return nil
-}
-
-// setImpersonationReady copies the client's Ready condition to the impersonation, skipping unchanged status.
-func (r *OAuthClientReconciler) setImpersonationReady(ctx context.Context, impersonation *stsv1.OAuthImpersonation, condition metav1.Condition) error {
-	condition.ObservedGeneration = impersonation.GetGeneration()
-	if !meta.SetStatusCondition(&impersonation.Status.Conditions, condition) {
-		return nil
-	}
-	if err := r.Status().Update(ctx, impersonation); err != nil {
-		return fmt.Errorf("updating status: %w", err)
-	}
-	return nil
-}
-
 // synchronize registers the client with STS and reconciles its ConfigMap. It
-// returns whether the registration or ConfigMap changed, and the Ready
-// condition it set.
-func (r *OAuthClientReconciler) synchronize(ctx context.Context, req ctrl.Request, oauthClient *stsv1.OAuthClient, impersonation *stsv1.OAuthImpersonation) (bool, metav1.Condition, error) {
+// reports whether either changed; failures are *syncError.
+func (r *OAuthClientReconciler) synchronize(
+	ctx context.Context,
+	oauthClient *stsv1.OAuthClient,
+	impersonation *stsv1.OAuthImpersonation,
+) (changed bool, err error) {
 	log := ctrl.LoggerFrom(ctx).WithValues("subsystem", "synchronize")
 
 	registration, err := r.Register(ctx, makeSoftwareStatement(oauthClient, impersonation))
 	if err != nil {
-		return false, failed(oauthClient, "Registration with STS failed"), fmt.Errorf("registering client with STS: %w", err)
+		return false, &syncError{
+			message: "Registration with STS failed",
+			err:     fmt.Errorf("registering client with STS: %w", err),
+		}
 	}
 	// Retain the registration ID even if ConfigMap reconciliation fails, so finalization can clean it up.
 	oauthClient.Status.ClientID = registration.ClientID
@@ -245,15 +188,15 @@ func (r *OAuthClientReconciler) synchronize(ctx context.Context, req ctrl.Reques
 	}
 
 	cmName := oauthClient.Spec.ConfigMapName
-	configMap := configmap.Spec(cmName, req.Namespace, configmap.ConfigMapData{
-		AppName:  req.Name,
+	configMap := configmap.Spec(cmName, oauthClient.Namespace, configmap.ConfigMapData{
+		AppName:  oauthClient.Name,
 		ClientID: registration.ClientID,
 		Issuer:   r.STSIssuer,
 	})
 
 	target := &corev1.ConfigMap{
 		Name:      cmName,
-		Namespace: req.Namespace,
+		Namespace: oauthClient.Namespace,
 	}
 	res, err := controllerutil.CreateOrUpdate(ctx, r.Client, target, func() error {
 		target.SetAnnotations(configMap.GetAnnotations())
@@ -263,14 +206,17 @@ func (r *OAuthClientReconciler) synchronize(ctx context.Context, req ctrl.Reques
 		return ctrl.SetControllerReference(oauthClient, target, r.Scheme)
 	})
 	if err != nil {
-		return registration.Changed, failed(oauthClient, fmt.Sprintf("ConfigMap %q could not be reconciled", cmName)), fmt.Errorf("creating or updating config map %q: %w", cmName, err)
+		return registration.Changed, &syncError{
+			message: fmt.Sprintf("ConfigMap %q could not be reconciled", cmName),
+			err:     fmt.Errorf("creating or updating config map %q: %w", cmName, err),
+		}
 	}
 
 	configMapChanged := res != controllerutil.OperationResultNone
 	if configMapChanged {
 		log.Info(fmt.Sprintf("config map %q %s", cmName, res))
 	}
-	return registration.Changed || configMapChanged, ready(oauthClient), nil
+	return registration.Changed || configMapChanged, nil
 }
 
 // finalize purges relevant resources from external systems (i.e. the STS instances)
@@ -295,26 +241,6 @@ func (r *OAuthClientReconciler) finalize(ctx context.Context, oauthClient *stsv1
 
 	stsmetrics.OAuthClientsFinalizedCount.Inc()
 	return nil
-}
-
-func ready(oauthClient *stsv1.OAuthClient) metav1.Condition {
-	return setReady(oauthClient, metav1.ConditionTrue, stsv1.ReasonSucceeded, "Registration and ConfigMap reconciled")
-}
-
-func failed(oauthClient *stsv1.OAuthClient, message string) metav1.Condition {
-	return setReady(oauthClient, metav1.ConditionFalse, stsv1.ReasonFailed, message)
-}
-
-func setReady(oauthClient *stsv1.OAuthClient, status metav1.ConditionStatus, reason, message string) metav1.Condition {
-	condition := metav1.Condition{
-		Type:               stsv1.ConditionReady,
-		Status:             status,
-		Reason:             reason,
-		Message:            message,
-		ObservedGeneration: oauthClient.GetGeneration(),
-	}
-	meta.SetStatusCondition(&oauthClient.Status.Conditions, condition)
-	return condition
 }
 
 func makeSoftwareStatement(oauthClient *stsv1.OAuthClient, impersonation *stsv1.OAuthImpersonation) stsapi.SoftwareStatement {
