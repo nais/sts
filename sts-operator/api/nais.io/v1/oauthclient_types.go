@@ -17,6 +17,7 @@ func init() {
 // +kubebuilder:printcolumn:name="Created",type="date",JSONPath=".metadata.creationTimestamp"
 // +kubebuilder:printcolumn:name="Client ID",type="string",JSONPath=".status.clientID",priority=1
 // +kubebuilder:printcolumn:name="ConfigMap",type="string",JSONPath=".spec.configMapName",priority=1
+// +kubebuilder:printcolumn:name="Impersonators",type="integer",JSONPath=".status.impersonation.subjectCount",priority=1
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 
@@ -96,6 +97,10 @@ type OAuthClientStatus struct {
 	// ClientID is the OAuth2 client ID most recently returned by STS.
 	// +optional
 	ClientID string `json:"clientID,omitempty"`
+	// Impersonation summarizes the OAuthImpersonation included in the last
+	// successful registration; unset when none was included.
+	// +optional
+	Impersonation *ImpersonationStatus `json:"impersonation,omitempty"`
 	// Conditions describe the observed state. Ready reports the outcome of the
 	// last reconciliation; it applies to the current spec only when its
 	// observedGeneration matches metadata.generation.
@@ -103,4 +108,10 @@ type OAuthClientStatus struct {
 	// +listMapKey=type
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// ImpersonationStatus summarizes registered impersonators without exposing their subjects.
+type ImpersonationStatus struct {
+	// SubjectCount is the number of subjects allowed to impersonate the client.
+	SubjectCount int `json:"subjectCount"`
 }
