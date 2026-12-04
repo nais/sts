@@ -202,7 +202,7 @@ func TestOAuthClientReconciler(t *testing.T) {
 	}
 
 	if !t.Run("cache only contains managed config maps", func(t *testing.T) {
-		unmanaged := &corev1.ConfigMap{Name: "unmanaged", Namespace: namespace}
+		unmanaged := &corev1.ConfigMap{Name: "uncached", Namespace: namespace}
 		require.NoError(t, k8sClient.Create(ctx, unmanaged))
 		t.Cleanup(func() { assert.NoError(t, k8sClient.Delete(context.Background(), unmanaged)) })
 
@@ -320,6 +320,39 @@ func TestOAuthClientReconciler(t *testing.T) {
 
 		require.Len(t, deletedIDs, 1)
 		assert.Equal(t, clientID, <-deletedIDs)
+	})
+
+	t.Run("an unmanaged ConfigMap collision leaves it untouched", func(t *testing.T) {
+		unmanaged := &corev1.ConfigMap{
+			Name: "unmanaged", Namespace: namespace,
+			Data: map[string]string{"original": "value"},
+		}
+		require.NoError(t, k8sClient.Create(ctx, unmanaged))
+		collidingClient := &stsv1.OAuthClient{
+			Name: "colliding-client", Namespace: namespace,
+			Spec: stsv1.OAuthClientSpec{ConfigMapName: unmanaged.Name},
+		}
+		require.NoError(t, k8sClient.Create(ctx, collidingClient))
+		key := client.ObjectKeyFromObject(collidingClient)
+
+		require.EventuallyWithT(t, func(c *assert.CollectT) {
+			var obj stsv1.OAuthClient
+			if !assert.NoError(c, k8sClient.Get(ctx, key, &obj)) {
+				return
+			}
+			ready := meta.FindStatusCondition(obj.Status.Conditions, stsv1.ConditionReady)
+			if assert.NotNil(c, ready) {
+				assert.Equal(c, metav1.ConditionFalse, ready.Status)
+				assert.Equal(c, stsv1.ReasonFailed, ready.Reason)
+				assert.Equal(c, `ConfigMap "unmanaged" already exists and is not controlled by this OAuthClient`, ready.Message)
+			}
+		}, reconcileTimeout, pollInterval)
+
+		var after corev1.ConfigMap
+		require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(unmanaged), &after))
+		assert.Equal(t, unmanaged.ResourceVersion, after.ResourceVersion)
+		assert.Equal(t, unmanaged.Data, after.Data)
+		assert.Empty(t, after.OwnerReferences)
 	})
 }
 

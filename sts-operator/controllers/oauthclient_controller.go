@@ -13,6 +13,8 @@ import (
 	stsapi "github.com/nais/sts/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	kevents "k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -28,6 +30,8 @@ import (
 const (
 	finalizer = "sts-operator.nais.io/finalizer"
 )
+
+var errNotControlled = errors.New("ConfigMap is not controlled by this OAuthClient")
 
 // OAuthClientReconciler reconciles an OAuthClient object.
 type OAuthClientReconciler struct {
@@ -199,13 +203,27 @@ func (r *OAuthClientReconciler) synchronize(
 		Namespace: oauthClient.Namespace,
 	}
 	res, err := controllerutil.CreateOrUpdate(ctx, r.Client, target, func() error {
+		// CreateOrUpdate populates resourceVersion when it finds an existing ConfigMap.
+		// SetControllerReference alone would adopt objects with no controller or a stale UID.
+		if target.ResourceVersion != "" && !metav1.IsControlledBy(target, oauthClient) {
+			return errNotControlled
+		}
+		if err := ctrl.SetControllerReference(oauthClient, target, r.Scheme); err != nil {
+			return err
+		}
+
 		target.SetAnnotations(configMap.GetAnnotations())
 		target.SetLabels(configMap.GetLabels())
 		target.Data = configMap.Data
-
-		return ctrl.SetControllerReference(oauthClient, target, r.Scheme)
+		return nil
 	})
 	if err != nil {
+		// The cache only holds managed ConfigMaps, so an existing unlabeled ConfigMap
+		// is reported as not found and the create returns AlreadyExists.
+		if errors.Is(err, errNotControlled) || apierrors.IsAlreadyExists(err) {
+			collision := fmt.Errorf("ConfigMap %q already exists and is not controlled by this OAuthClient", cmName)
+			return registration.Changed, &syncError{message: collision.Error(), err: collision}
+		}
 		return registration.Changed, &syncError{
 			message: fmt.Sprintf("ConfigMap %q could not be reconciled", cmName),
 			err:     fmt.Errorf("creating or updating config map %q: %w", cmName, err),

@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 // testSyncInterval is deliberately not the 1m default, so tests prove the reconciler reads config.
@@ -40,12 +41,14 @@ const (
 )
 
 func TestReconcileRegistersAndRefreshesConfigMapOnEverySync(t *testing.T) {
-	rt := newReconcileTest(t, newSyncedOAuthClient())
+	oauthClient := newSyncedOAuthClient()
+	rt := newReconcileTest(t, oauthClient)
 	stale := &corev1.ConfigMap{
 		Name: "new-config", Namespace: "default",
 		Labels: configmap.Labels("new-client"),
 		Data:   map[string]string{configmap.STSClientIDKey: "stale-client"},
 	}
+	require.NoError(t, controllerutil.SetControllerReference(oauthClient, stale, rt.reconciler.Scheme))
 	require.NoError(t, rt.client.Create(rt.ctx, stale))
 
 	res, err := rt.reconcile()
@@ -69,6 +72,59 @@ func TestReconcileRegistersAndRefreshesConfigMapOnEverySync(t *testing.T) {
 	assert.Equal(t, testSyncInterval, res.RequeueAfter)
 	assert.Equal(t, int32(2), rt.stub.registrations.Load())
 	assert.Equal(t, 1, rt.statusUpdates)
+}
+
+func TestReconcileRejectsUnownedManagedConfigMap(t *testing.T) {
+	const collisionMessage = `ConfigMap "new-config" already exists and is not controlled by this OAuthClient`
+
+	oauthClient := newSyncedOAuthClient()
+	controller := metav1.OwnerReference{
+		APIVersion: stsv1.GroupVersion.String(), Kind: "OAuthClient",
+		Name: oauthClient.Name, UID: oauthClient.UID, Controller: new(true),
+	}
+	nonController, oldController, otherController := controller, controller, controller
+	nonController.Controller = nil
+	oldController.UID = "stale-uid"
+	otherController.Name, otherController.UID = "other-client", "other-uid"
+
+	tests := []struct {
+		name  string
+		owner *metav1.OwnerReference
+	}{
+		{name: "ownerless"},
+		{name: "non-controller owner of same OAuthClient", owner: &nonController},
+		{name: "stale UID of same OAuthClient name", owner: &oldController},
+		{name: "another controller", owner: &otherController},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rt := newReconcileTest(t, oauthClient.DeepCopy())
+			stale := &corev1.ConfigMap{
+				Name: "new-config", Namespace: "default",
+				Labels: configmap.Labels("new-client"),
+				Data:   map[string]string{configmap.STSClientIDKey: "stale-client"},
+			}
+			if tt.owner != nil {
+				stale.OwnerReferences = []metav1.OwnerReference{*tt.owner}
+			}
+			require.NoError(t, rt.client.Create(rt.ctx, stale))
+
+			var before corev1.ConfigMap
+			require.NoError(t, rt.client.Get(rt.ctx, client.ObjectKeyFromObject(stale), &before))
+
+			_, err := rt.reconcile()
+			require.ErrorContains(t, err, collisionMessage)
+
+			var after corev1.ConfigMap
+			require.NoError(t, rt.client.Get(rt.ctx, client.ObjectKeyFromObject(stale), &after))
+			assert.Equal(t, before, after, "unowned ConfigMap must not be modified")
+
+			failed := rt.get()
+			assertReady(t, failed, metav1.ConditionFalse, stsv1.ReasonFailed, collisionMessage)
+			assert.Equal(t, registeredClientID, failed.Status.ClientID)
+		})
+	}
 }
 
 func TestReconcileReturnsErrorWhenStatusUpdateFails(t *testing.T) {
