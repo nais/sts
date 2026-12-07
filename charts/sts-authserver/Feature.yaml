@@ -1,3 +1,7 @@
+dependencies:
+  - allOf:
+      - cloudnative-pg
+      - fqdn-policy-crds
 values:
   tenantName:
     displayName: Tenant name
