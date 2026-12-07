@@ -58,51 +58,67 @@ spec:
               type: object
             spec:
               properties:
-                acl:
-                  description: AccessControlList grants consumers access to this client, grouped by team.
-                  items:
-                    properties:
-                      allowAll:
-                        description: AllowAll grants every workload in the team access without roles.
-                        type: boolean
-                      team:
-                        description: Team is the consumers' namespace.
-                        type: string
-                      workloads:
-                        items:
-                          properties:
-                            name:
-                              description: Name is the consumer's service account name.
-                              type: string
-                            roles:
-                              description: Roles are added to tokens issued to the consumer for this client.
-                              items:
-                                maxLength: 255
-                                pattern: ^[a-z](?:[a-z0-9_./-]*[a-z0-9])?$
-                                type: string
-                              type: array
-                              x-kubernetes-list-type: set
-                          required:
-                            - name
-                          type: object
-                        minItems: 1
-                        type: array
-                        x-kubernetes-list-map-keys:
+                authorizationPolicy:
+                  description: |-
+                    AuthorizationPolicy controls which clients may get tokens with this client as audience.
+                    If omitted, no client may get such tokens.
+                  properties:
+                    allowAll:
+                      description: |-
+                        AllowAll allows every registered client to get tokens. This rule adds no roles; to give a
+                        client roles, list that client under clients and set its roles.
+                      type: boolean
+                    namespaces:
+                      description: Namespaces groups rules by namespace.
+                      items:
+                        properties:
+                          allowAll:
+                            description: |-
+                              AllowAll allows every client in the namespace to get tokens. This rule adds no roles; to give
+                              a client roles, list that client under clients and set its roles.
+                            type: boolean
+                          clients:
+                            items:
+                              properties:
+                                name:
+                                  description: Name is the client's name.
+                                  maxLength: 253
+                                  minLength: 1
+                                  pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                                  type: string
+                                roles:
+                                  description: Roles are added to tokens issued to the consumer for this client.
+                                  items:
+                                    maxLength: 255
+                                    pattern: ^[a-z](?:[a-z0-9_./-]*[a-z0-9])?$
+                                    type: string
+                                  type: array
+                                  x-kubernetes-list-type: set
+                              required:
+                                - name
+                              type: object
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-map-keys:
+                              - name
+                            x-kubernetes-list-type: map
+                          name:
+                            description: Name is the clients' namespace.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                        required:
                           - name
-                        x-kubernetes-list-type: map
-                    required:
-                      - team
-                    type: object
-                    x-kubernetes-validations:
-                      - message: at least one of the fields in [allowAll workloads] must be set
-                        rule: has(self.allowAll)||has(self.workloads)
-                  type: array
-                  x-kubernetes-list-map-keys:
-                    - team
-                  x-kubernetes-list-type: map
-                allowAll:
-                  description: AllowAll grants every registered client access without roles.
-                  type: boolean
+                        type: object
+                        x-kubernetes-validations:
+                          - message: at least one of the fields in [allowAll clients] must be set
+                            rule: has(self.allowAll)||has(self.clients)
+                      type: array
+                      x-kubernetes-list-map-keys:
+                        - name
+                      x-kubernetes-list-type: map
+                  type: object
                 configMapName:
                   description: ConfigMapName is the immutable name of the application ConfigMap in this namespace.
                   maxLength: 253

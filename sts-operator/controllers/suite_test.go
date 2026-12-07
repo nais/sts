@@ -223,19 +223,21 @@ func TestOAuthClientReconciler(t *testing.T) {
 		require.NoError(t, k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: configMapName}, &before))
 		previousGeneration := oauthClient.Generation
 
-		oauthClient.Spec.AllowAll = true
-		oauthClient.Spec.AccessControlList = []stsv1.AccessControlList{
-			{
-				Team:     "team1",
-				AllowAll: true,
-				Workloads: []stsv1.Workload{
-					{Name: "consumer1", Roles: []string{"reader"}},
-					// Roles are optional.
-					{Name: "consumer2"},
+		oauthClient.Spec.AuthorizationPolicy = stsv1.AuthorizationPolicy{
+			AllowAll: true,
+			Namespaces: []stsv1.NamespacePolicy{
+				{
+					Name:     "team1",
+					AllowAll: true,
+					Clients: []stsv1.ClientPolicy{
+						{Name: "consumer1", Roles: []string{"reader"}},
+						// Roles are optional.
+						{Name: "consumer2"},
+					},
 				},
+				{Name: "team2", Clients: []stsv1.ClientPolicy{{Name: "consumer1"}}},
+				{Name: "team3", AllowAll: true},
 			},
-			{Team: "team2", Workloads: []stsv1.Workload{{Name: "consumer1"}}},
-			{Team: "team3", AllowAll: true},
 		}
 		require.NoError(t, k8sClient.Update(ctx, oauthClient))
 		require.Greater(t, oauthClient.Generation, previousGeneration)

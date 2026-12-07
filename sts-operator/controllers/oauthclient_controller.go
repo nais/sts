@@ -264,14 +264,15 @@ func (r *OAuthClientReconciler) finalize(ctx context.Context, oauthClient *stsv1
 func makeSoftwareStatement(oauthClient *stsv1.OAuthClient, impersonation *stsv1.OAuthImpersonation) stsapi.SoftwareStatement {
 	var clients []stsapi.AuthorizedClient
 	var namespaces []string
-	for _, acl := range oauthClient.Spec.AccessControlList {
-		if acl.AllowAll {
-			namespaces = append(namespaces, acl.Team)
+	for _, namespace := range oauthClient.Spec.AuthorizationPolicy.Namespaces {
+		if namespace.AllowAll {
+			namespaces = append(namespaces, namespace.Name)
 		}
-		for _, workload := range acl.Workloads {
+		for _, client := range namespace.Clients {
 			clients = append(clients, stsapi.AuthorizedClient{
-				Namespace: acl.Team, Name: workload.Name,
-				Roles: workload.Roles,
+				Namespace: namespace.Name,
+				Name:      client.Name,
+				Roles:     client.Roles,
 			})
 		}
 	}
@@ -284,7 +285,7 @@ func makeSoftwareStatement(oauthClient *stsv1.OAuthClient, impersonation *stsv1.
 	return stsapi.SoftwareStatement{
 		Client: stsapi.Client{Namespace: oauthClient.Namespace, Name: oauthClient.Name},
 		AuthorizationPolicy: stsapi.AuthorizationPolicy{
-			AllowAll:             oauthClient.Spec.AllowAll,
+			AllowAll:             oauthClient.Spec.AuthorizationPolicy.AllowAll,
 			AllowedNamespaces:    namespaces,
 			Clients:              clients,
 			AllowedImpersonators: impersonators,
