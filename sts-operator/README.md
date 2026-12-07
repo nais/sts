@@ -12,20 +12,21 @@ metadata:
   namespace: team-b
 spec:
   configMapName: sts-workload-b
-  allowAll: false
-  acl:
-    - team: team-a
-      allowAll: true
-      workloads:
-        - name: workload-a
-          roles: [x, y]
+  authorizationPolicy:
+    namespaces:
+      - name: team-a
+        allowAll: true
+        clients:
+          - name: workload-a
+            roles: [x, y]
 ```
 
-An ACL lists teams and workloads allowed to access the client, with optional
-workload roles. `acl[].allowAll` grants every workload in a team access, and
-`spec.allowAll` grants every registered client access. Both grant access
-without roles; listed workloads still get their roles. Each team must set
-`allowAll` or `workloads`.
+In this example, every client in `team-a` can get a token with `workload-b` as
+the audience. Only `workload-a` gets roles `x` and `y`.
+
+Set `authorizationPolicy.allowAll: true` to allow every registered client. If
+you omit the policy, no client can get a token for that audience. Each namespace
+entry needs `allowAll` or `clients`.
 
 - [API types](api/nais.io/v1/oauthclient_types.go)
 - [CRD manifest](config/crd/bases/nais.io_oauthclients.yaml)

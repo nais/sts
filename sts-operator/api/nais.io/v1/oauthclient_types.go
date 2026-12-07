@@ -47,33 +47,48 @@ type OAuthClientSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="configMapName is immutable"
 	ConfigMapName string `json:"configMapName"`
 
-	// AllowAll grants every registered client access without roles.
+	// +optional
+	AuthorizationPolicy AuthorizationPolicy `json:"authorizationPolicy,omitzero"`
+}
+
+// AuthorizationPolicy controls which clients may get tokens with this client as audience.
+// If omitted, no client may get such tokens.
+type AuthorizationPolicy struct {
+	// AllowAll allows every registered client to get tokens. This rule adds no roles; to give a
+	// client roles, list that client under clients and set its roles.
 	// +optional
 	AllowAll bool `json:"allowAll,omitempty"`
 
-	// AccessControlList grants consumers access to this client, grouped by team.
+	// Namespaces groups rules by namespace.
 	// +listType=map
-	// +listMapKey=team
+	// +listMapKey=name
 	// +optional
-	AccessControlList []AccessControlList `json:"acl,omitempty"`
+	Namespaces []NamespacePolicy `json:"namespaces,omitempty"`
 }
 
-// +kubebuilder:validation:AtLeastOneOf=allowAll;workloads
-type AccessControlList struct {
-	// Team is the consumers' namespace.
-	Team string `json:"team"`
-	// AllowAll grants every workload in the team access without roles.
+// +kubebuilder:validation:AtLeastOneOf=allowAll;clients
+type NamespacePolicy struct {
+	// Name is the clients' namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+	// AllowAll allows every client in the namespace to get tokens. This rule adds no roles; to give
+	// a client roles, list that client under clients and set its roles.
 	// +optional
 	AllowAll bool `json:"allowAll,omitempty"`
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MinItems=1
 	// +optional
-	Workloads []Workload `json:"workloads,omitempty"`
+	Clients []ClientPolicy `json:"clients,omitempty"`
 }
 
-type Workload struct {
-	// Name is the consumer's service account name.
+type ClientPolicy struct {
+	// Name is the client's name.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z]([-a-z0-9]*[a-z0-9])?$`
 	Name string `json:"name"`
 	// Roles are added to tokens issued to the consumer for this client.
 	// +listType=set

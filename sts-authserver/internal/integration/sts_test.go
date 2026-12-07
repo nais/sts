@@ -76,7 +76,7 @@ func TestSts(t *testing.T) {
 			target := statementClientID
 
 			clientAssertion := getClientToken(t, oauthServer, consumer)
-			tokenExchange := stsToken[oauth.AccessTokenResponse](t, stsAddress, tokenExchangeForm(clientAssertion, subjectToken, target))
+			tokenExchange := requireTokenAfterRefresh(t, stsAddress, tokenExchangeForm(clientAssertion, subjectToken, target))
 			require.NotEmpty(t, tokenExchange.AccessToken)
 		})
 
@@ -138,7 +138,7 @@ func TestSts(t *testing.T) {
 			target := anotherClientID
 
 			clientAssertion := getClientToken(t, oauthServer, consumer)
-			token := stsToken[oauth.AccessTokenResponse](t, stsAddress, tokenExchangeForm(clientAssertion, subjectToken, target))
+			token := requireTokenAfterRefresh(t, stsAddress, tokenExchangeForm(clientAssertion, subjectToken, target))
 			require.NotEmpty(t, token.AccessToken)
 
 			status, _ = deleteRegistration[errs.ErrorResponse](t, stsAddress, registratorToken, anotherClientID)
@@ -172,11 +172,7 @@ func TestSts(t *testing.T) {
 				})
 				require.Equal(t, http.StatusOK, status, response)
 
-				// Registration updates reach the client snapshot asynchronously.
-				require.Eventually(t, func() bool {
-					return stsToken[errs.ErrorResponse](t, stsAddress, tokenExchangeForm(clientAssertion, subjectToken, targetClientID)).Code == ""
-				}, 5*time.Second, 10*time.Millisecond)
-				token := stsToken[oauth.AccessTokenResponse](t, stsAddress, tokenExchangeForm(clientAssertion, subjectToken, targetClientID))
+				token := requireTokenAfterRefresh(t, stsAddress, tokenExchangeForm(clientAssertion, subjectToken, targetClientID))
 				claims := assertTokenClaims(t, stsAddress, token, targetClientID, consumer.ID, func(*oauth.STSTokenClaims) {}, oauth.Roles(nil))
 				assert.NotContains(t, claims.Claims, "urn:nais:roles")
 
@@ -207,7 +203,7 @@ func TestSts(t *testing.T) {
 			require.Equal(t, consumer.ID, response.ClientID)
 
 			clientAssertion := getClientToken(t, oauthServer, consumer)
-			token := stsToken[oauth.AccessTokenResponse](t, stsAddress, tokenExchangeForm(clientAssertion, subjectToken, targetClientID))
+			token := requireTokenAfterRefresh(t, stsAddress, tokenExchangeForm(clientAssertion, subjectToken, targetClientID))
 			require.NotEmpty(t, token.AccessToken)
 
 			status, _ = deleteRegistration[errs.ErrorResponse](t, stsAddress, registratorToken, targetClientID)
@@ -240,7 +236,7 @@ func TestSts(t *testing.T) {
 			register(api.AuthorizationPolicy{AllowedNamespaces: []string{"wildcard-team"}})
 
 			namespaceAssertion := getClientToken(t, oauthServer, namespaceConsumer)
-			namespaceToken := stsToken[oauth.AccessTokenResponse](t, stsAddress, tokenExchangeForm(namespaceAssertion, subjectToken, targetClientID))
+			namespaceToken := requireTokenAfterRefresh(t, stsAddress, tokenExchangeForm(namespaceAssertion, subjectToken, targetClientID))
 			claims := assertTokenClaims(t, stsAddress, namespaceToken, targetClientID, namespaceConsumer.ID, func(*oauth.STSTokenClaims) {}, oauth.Roles(nil))
 			assert.NotContains(t, claims.Claims, "urn:nais:roles")
 
@@ -745,6 +741,17 @@ func tokenExchangeForm(clientAssertion, subjectToken, audience string) url.Value
 func stsToken[T any](t testing.TB, sts testServer, form url.Values) *T {
 	t.Helper()
 	return post[T](t, sts.Endpoint("token"), form)
+}
+
+// requireTokenAfterRefresh waits for registration changes to reach the client
+// snapshot, which the token endpoint reads asynchronously.
+func requireTokenAfterRefresh(t *testing.T, sts testServer, form url.Values) *oauth.AccessTokenResponse {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		// A success response decodes as an error response without a code.
+		return stsToken[errs.ErrorResponse](t, sts, form).Code == ""
+	}, 5*time.Second, 10*time.Millisecond)
+	return stsToken[oauth.AccessTokenResponse](t, sts, form)
 }
 
 func assertTokenDenialAfterRefresh(t *testing.T, sts testServer, form url.Values, code, description string) {

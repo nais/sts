@@ -22,13 +22,14 @@ metadata:
   namespace: sts-demo
 spec:
   configMapName: sts-smoke-client
-  acl:
-    - team: sts-demo
-      workloads:
-        - name: consumer
-          roles: [reader]
-        - name: impersonation-demo
-          roles: [reader]
+  authorizationPolicy:
+    namespaces:
+      - name: sts-demo
+        clients:
+          - name: consumer
+            roles: [reader]
+          - name: impersonation-demo
+            roles: [reader]
 ---
 apiVersion: nais.io/v1
 kind: OAuthClient
@@ -37,7 +38,6 @@ metadata:
   namespace: sts-demo
 spec:
   configMapName: sts-consumer
-  acl: []
 ---
 apiVersion: nais.io/v1
 kind: OAuthClient

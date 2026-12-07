@@ -13,14 +13,15 @@ metadata:
   namespace: team-b
 spec:
   configMapName: sts-workload-b
-  acl:
-    - team: team-a
-      workloads:
-        - name: workload-a
-          roles: [x, y]
-        - name: workload-b
-          roles: [x]
-        - name: workload-c
+  authorizationPolicy:
+    namespaces:
+      - name: team-a
+        clients:
+          - name: workload-a
+            roles: [x, y]
+          - name: workload-b
+            roles: [x]
+          - name: workload-c
 ---
 apiVersion: nais.io/v1
 kind: OAuthImpersonation

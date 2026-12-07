@@ -13,8 +13,9 @@ metadata:
   namespace: trong
 spec:
   configMapName: sts-workload2
-  acl:
-    - team: tommy
-      workloads:
-        - name: workload1
-          roles: ["king"]
+  authorizationPolicy:
+    namespaces:
+      - name: tommy
+        clients:
+          - name: workload1
+            roles: ["king"]
