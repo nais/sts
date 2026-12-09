@@ -10,19 +10,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/nais/sts/api"
 	"github.com/nais/sts/internal/config"
 	"github.com/nais/sts/internal/jwa"
+	"github.com/nais/sts/internal/jwk"
 	"github.com/nais/sts/internal/jwt"
 	"go.yaml.in/yaml/v3"
 )
 
 type AuthorizationServerConfig struct {
-	Issuer            api.STSIssuer     `yaml:"issuer"`
-	Environments      Environments      `yaml:"environments"`
-	ClientAuthIssuers ClientAuthIssuers `yaml:"clientAuthIssuers"`
-	ExternalIssuers   IssuerAliases     `yaml:"externalIssuers"`
-	TokenExpiry       time.Duration     `yaml:"tokenExpiry" default:"15m"`
+	Issuer            api.STSIssuer           `yaml:"issuer"`
+	Environments      Environments            `yaml:"environments"`
+	ClientAuthIssuers ClientAuthIssuers       `yaml:"clientAuthIssuers"`
+	ExternalIssuers   IssuerAliases           `yaml:"externalIssuers"`
+	TokenExpiry       time.Duration           `yaml:"tokenExpiry" default:"15m"`
+	SigningAlg        jose.SignatureAlgorithm `yaml:"signingAlg" default:"ES256"`
 }
 
 // DefaultAuthorizationServerConfig returns a fresh configuration initialized from
@@ -48,6 +51,9 @@ func (c AuthorizationServerConfig) Validate() error {
 	}
 	if err := validateSecureURL(string(c.Issuer)); err != nil {
 		return fmt.Errorf("issuer: %w", err)
+	}
+	if err := jwk.ValidateAlgorithm(c.SigningAlg); err != nil {
+		return fmt.Errorf("signingAlg: %w", err)
 	}
 	if err := c.Environments.Validate(); err != nil {
 		return fmt.Errorf("environments: %w", err)

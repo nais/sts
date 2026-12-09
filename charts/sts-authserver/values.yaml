@@ -13,6 +13,7 @@ config:
     # Leave unset to trust no external issuers.
     externalIssuers: null
     tokenExpiry: "1h"
+    signingAlg: ES256
     clientAuthIssuers:
       cluster-env1:
         issuer: https://kubernetes.default.svc

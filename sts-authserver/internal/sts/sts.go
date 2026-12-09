@@ -58,7 +58,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer clientStore.Close()
 
-	keyStore, err := keystore.New(ctx, pool, cfg.AuthorizationServerConfig.TokenExpiry, encryptionKey)
+	keyStore, err := keystore.New(ctx, pool, cfg.AuthorizationServerConfig.SigningAlg, cfg.AuthorizationServerConfig.TokenExpiry, encryptionKey)
 	if err != nil {
 		return err
 	}

@@ -7,13 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/nais/sts/internal/jwk"
 	"github.com/nais/sts/internal/jwt"
 	"github.com/stretchr/testify/require"
 )
 
 func TestTokenVerifierFallsBackToOAuthMetadata(t *testing.T) {
-	signer, err := jwk.GenerateSigner()
+	signer, err := jwk.GenerateSigner(jose.ES256)
 	require.NoError(t, err)
 
 	mux := http.NewServeMux()

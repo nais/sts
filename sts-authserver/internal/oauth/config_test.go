@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/nais/sts/internal/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,6 +36,15 @@ func validAuthorizationServerConfig() AuthorizationServerConfig {
 
 func TestDefaultAuthorizationServerConfig(t *testing.T) {
 	assert.Equal(t, 15*time.Minute, DefaultAuthorizationServerConfig().TokenExpiry)
+	assert.Equal(t, jose.ES256, DefaultAuthorizationServerConfig().SigningAlg)
+}
+
+func TestAuthorizationServerConfigValidateSigningAlg(t *testing.T) {
+	cfg := validAuthorizationServerConfig()
+	cfg.SigningAlg = jose.MLDSA44
+	require.NoError(t, cfg.Validate())
+	cfg.SigningAlg = jose.RS256
+	require.ErrorContains(t, cfg.Validate(), "signingAlg")
 }
 
 func TestAuthorizationServerConfigValidateExternalIssuers(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/nais/sts/api"
 	"github.com/nais/sts/internal/errs"
 	"github.com/nais/sts/internal/ioconvenience"
@@ -695,7 +696,7 @@ func assertTokenClaims(
 		jwt.Issuer(sts.Endpoint()),
 		jwt.WithKeySet(
 			rp.NewRemoteKeySet(http.DefaultClient, sts.Endpoint("jwks")),
-			string(oauth.InternalSigningAlgorithm),
+			string(jose.ES256),
 		),
 	))
 	require.NoError(t, err)
