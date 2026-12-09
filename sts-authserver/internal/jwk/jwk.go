@@ -109,11 +109,14 @@ func (s *Signer) SignJWT(claims any) (string, error) {
 
 type KeySet jose.JSONWebKeySet
 
+// FindKey returns the key with the token's key ID and algorithm. It does not use
+// oidc.FindMatchingKey, which only knows RSA, ECDSA and EdDSA keys.
 func (s KeySet) FindKey(jws *jose.JSONWebSignature) (*Key, error) {
 	keyID, alg := oidc.GetKeyIDAndAlg(jws)
-	key, err := oidc.FindMatchingKey(keyID, oidc.KeyUseSignature, alg, s.Keys...)
-	if err != nil {
-		return nil, err
+	for _, key := range s.Keys {
+		if key.KeyID == keyID && key.Algorithm == alg && (key.Use == oidc.KeyUseSignature || key.Use == "") {
+			return &Key{JSONWebKey: key}, nil
+		}
 	}
-	return &Key{JSONWebKey: key}, nil
+	return nil, oidc.ErrKeyNone
 }

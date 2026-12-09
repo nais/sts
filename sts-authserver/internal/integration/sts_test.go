@@ -4,6 +4,7 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,12 +20,12 @@ import (
 	"github.com/nais/sts/api"
 	"github.com/nais/sts/internal/errs"
 	"github.com/nais/sts/internal/ioconvenience"
+	"github.com/nais/sts/internal/jwk"
 	"github.com/nais/sts/internal/jwt"
 	"github.com/nais/sts/internal/oauth"
 	"github.com/nais/sts/internal/registration"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/zitadel/oidc/v3/pkg/client/rp"
 	httphelper "github.com/zitadel/oidc/v3/pkg/http"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
@@ -622,6 +623,49 @@ func TestStsTokenExchangeWithoutExternalIssuers(t *testing.T) {
 	assertExchangedClaims(t, stsAddress, tokenExchange, serviceAccountClaims, "kubernetes", target, consumer.ID)
 }
 
+func TestStsSigningAlgorithms(t *testing.T) {
+	for _, alg := range []jose.SignatureAlgorithm{jose.ES256, jose.MLDSA44} {
+		t.Run(string(alg), func(t *testing.T) {
+			oauthServer := startMockOAuthServer(t)
+			stsAddress := startSts(t, oauthServer, func(cfg *oauth.AuthorizationServerConfig) {
+				cfg.SigningAlg = alg
+			}).Address
+
+			keys := get[jwk.KeySet](t, stsAddress.Endpoint("jwks"))
+			for _, key := range keys.Keys {
+				assert.Equal(t, string(alg), key.Algorithm)
+			}
+
+			// The second exchange uses the first STS token as subject token,
+			// so STS must verify a token signed with alg.
+			subjectToken, subjectClaims := getClientTokenWithClaims(t, oauthServer, fixtures.Client1)
+			first := stsToken[oauth.AccessTokenResponse](t, stsAddress,
+				tokenExchangeForm(getClientToken(t, oauthServer, fixtures.Client1), subjectToken, fixtures.Client2.ID))
+			assertExchangedClaims(t, stsAddress, first, subjectClaims, "kubernetes", fixtures.Client2.ID, fixtures.Client1.ID)
+
+			second := stsToken[oauth.AccessTokenResponse](t, stsAddress,
+				tokenExchangeForm(getClientToken(t, oauthServer, fixtures.Client2), first.AccessToken, fixtures.Client3.ID))
+			assertExchangedClaims(t, stsAddress, second, subjectClaims, "kubernetes", fixtures.Client3.ID, fixtures.Client2.ID)
+
+			jws, err := jose.ParseSignedCompact(second.AccessToken, []jose.SignatureAlgorithm{alg})
+			require.NoError(t, err)
+			assert.Equal(t, string(alg), jws.Signatures[0].Header.Algorithm)
+		})
+	}
+}
+
+// jwksKeySet verifies with jwk.KeySet.FindKey. zitadel's remote key set only
+// matches RSA, ECDSA and EdDSA keys.
+type jwksKeySet jwk.KeySet
+
+func (s jwksKeySet) VerifySignature(_ context.Context, jws *jose.JSONWebSignature) ([]byte, error) {
+	key, err := jwk.KeySet(s).FindKey(jws)
+	if err != nil {
+		return nil, err
+	}
+	return key.Verify(jws)
+}
+
 func assertTokenCallChain(
 	t *testing.T,
 	sts testServer,
@@ -695,8 +739,8 @@ func assertTokenClaims(
 	verifier, err := jwt.NewTokenVerifier(t.Context(), jwt.WithIssuer(
 		jwt.Issuer(sts.Endpoint()),
 		jwt.WithKeySet(
-			rp.NewRemoteKeySet(http.DefaultClient, sts.Endpoint("jwks")),
-			string(jose.ES256),
+			jwksKeySet(*get[jwk.KeySet](t, sts.Endpoint("jwks"))),
+			jwk.SupportedAlgorithms...,
 		),
 	))
 	require.NoError(t, err)
