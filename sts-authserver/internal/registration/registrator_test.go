@@ -14,7 +14,6 @@ import (
 	"github.com/nais/sts/internal/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/zitadel/oidc/v3/pkg/client/rp"
 )
 
 func TestRegistratorUsesExplicitIssuerBinding(t *testing.T) {
@@ -108,7 +107,7 @@ func TestRegistratorVerifiesAPIClientStatement(t *testing.T) {
 	signed := <-captured
 	registrator := Registrator{
 		RequiredAlgs: []string{string(api.SoftwareStatementSigningAlgorithm)},
-		KeySet:       rp.NewRemoteKeySet(server.Client(), server.URL+"/jwks"),
+		KeySet:       jwt.NewRemoteKeySet(server.Client(), server.URL+"/jwks"),
 	}
 	verified, err := registrator.VerifySoftwareStatement(t.Context(), signed)
 	require.NoError(t, err)

@@ -48,7 +48,7 @@ The Helm chart's `config` values map verbatim to this file's fields.
 | `environments[].registrator.issuerRef`           |           | Yes      | Reference to a workload-mode issuer trusted by this environment. | Issuer that authenticates this registrator's bearer token.                                  |
 | `environments[].registrator.subject`              |           | Yes      | Nonempty.                                                     | Subject of the registrator's bearer token.                                                     |
 | `environments[].registrator.registratorJwksUri`   |           | Yes      | HTTPS, or HTTP on localhost/loopback.                         | URL of the public keys used to verify software statements.                                     |
-| `environments[].registrator.signingAlg`           |           | Yes      | RS256/384/512, PS256/384/512, or ES256/384/512.               | Required software-statement signing algorithm.                                                 |
+| `environments[].registrator.signingAlg`           |           | Yes      | RS256/384/512, PS256/384/512, ES256/384/512, or ML-DSA-44/65/87. | Required software-statement signing algorithm.                                                 |
 
 ## Signing-key encryption
 
