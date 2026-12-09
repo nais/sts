@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/nais/sts/internal/database/sqlgen"
 	"github.com/nais/sts/internal/jwk"
 	"github.com/stretchr/testify/assert"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestSigningKeysFromRow(t *testing.T) {
-	keys, err := generateSigningKeys()
+	keys, err := generateSigningKeys(jose.MLDSA44)
 	require.NoError(t, err)
 	aead, err := chacha20poly1305.NewX(make([]byte, chacha20poly1305.KeySize))
 	require.NoError(t, err)
@@ -71,8 +72,23 @@ func TestSigningKeysFromRow(t *testing.T) {
 	}
 }
 
+func TestRotateSwitchesAlgorithm(t *testing.T) {
+	keys, err := generateSigningKeys(jose.ES256)
+	require.NoError(t, err)
+
+	rotated, err := keys.rotate(jose.MLDSA44)
+	require.NoError(t, err)
+	assert.Equal(t, keys.current.KeyID, rotated.previous.KeyID)
+	assert.Equal(t, keys.next.KeyID, rotated.current.KeyID)
+	assert.Equal(t, string(jose.MLDSA44), rotated.next.Algorithm)
+
+	rotated, err = rotated.rotate(jose.MLDSA44)
+	require.NoError(t, err)
+	assert.Equal(t, string(jose.MLDSA44), rotated.current.Algorithm)
+}
+
 func TestNewRejectsWrongKeyLengthBeforeDatabaseAccess(t *testing.T) {
-	_, err := New(t.Context(), nil, time.Minute, []byte("too short"))
+	_, err := New(t.Context(), nil, jose.ES256, time.Minute, []byte("too short"))
 	require.ErrorContains(t, err, "create signing key encryptor")
 }
 

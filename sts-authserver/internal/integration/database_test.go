@@ -192,7 +192,7 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 
 	ctx := t.Context()
 	key := newEncryptionKey()
-	st, err := keystore.New(ctx, pool, time.Minute, key)
+	st, err := keystore.New(ctx, pool, jose.ES256, time.Minute, key)
 	require.NoError(t, err)
 	assertEncryptedSigningKeys(t, pool)
 
@@ -210,7 +210,7 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 	}
 
 	// A second replica must load the existing keys instead of creating another set.
-	second, err := keystore.New(ctx, pool, time.Minute, key)
+	second, err := keystore.New(ctx, pool, jose.ES256, time.Minute, key)
 	require.NoError(t, err)
 	secondKeys, err := second.PublicKeys()
 	require.NoError(t, err)
@@ -221,7 +221,7 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 
 	// A replica with another encryption key must fail without replacing the stored keys.
 	before := readSigningKeyRow(t, pool)
-	_, err = keystore.New(ctx, pool, time.Minute, newEncryptionKey())
+	_, err = keystore.New(ctx, pool, jose.ES256, time.Minute, newEncryptionKey())
 	require.ErrorContains(t, err, "decrypt")
 	require.Equal(t, before, readSigningKeyRow(t, pool))
 
@@ -263,6 +263,62 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 	var rows int
 	require.NoError(t, pool.QueryRow(ctx, "SELECT COUNT(*) FROM rotatable_signing_keys").Scan(&rows))
 	require.Equal(t, 1, rows)
+
+	testKeyStoreAlgorithmSwitch(t, pool, st, key)
+}
+
+// testKeyStoreAlgorithmSwitch changes signingAlg on existing ES256 keys and checks
+// that tokens from before and after the switch verify throughout.
+func testKeyStoreAlgorithmSwitch(t *testing.T, pool *pgxpool.Pool, old *keystore.Store, encryptionKey []byte) {
+	t.Helper()
+	ctx := t.Context()
+
+	st, err := keystore.New(ctx, pool, jose.MLDSA44, time.Minute, encryptionKey)
+	require.NoError(t, err)
+
+	sign := func() (*jose.JSONWebSignature, string) {
+		signer, err := st.Signer()
+		require.NoError(t, err)
+		token, err := signer.SignJWT(map[string]string{"sub": "test"})
+		require.NoError(t, err)
+		jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.ES256, jose.MLDSA44})
+		require.NoError(t, err)
+		return jws, signer.Algorithm()
+	}
+	rotate := func() {
+		_, err := pool.Exec(ctx, "UPDATE rotatable_signing_keys SET expires_at = $1", time.Now().Add(-time.Hour))
+		require.NoError(t, err)
+		require.NoError(t, st.RotateSigningKeys(ctx))
+	}
+
+	before, alg := sign()
+	require.Equal(t, string(jose.ES256), alg)
+
+	rotate()
+	middle, alg := sign()
+	require.Equal(t, string(jose.ES256), alg)
+
+	rotate()
+	after, alg := sign()
+	require.Equal(t, string(jose.MLDSA44), alg)
+
+	// The old replica still has the pre-switch snapshot and must refresh on a key miss.
+	for _, verifier := range []*keystore.Store{st, old} {
+		for _, jws := range []*jose.JSONWebSignature{middle, after} {
+			_, err := verifier.VerifySignature(ctx, jws)
+			require.NoError(t, err)
+		}
+	}
+	// The first ES256 signer has rotated out after two rotations.
+	_, err = st.VerifySignature(ctx, before)
+	require.Error(t, err)
+
+	rotate()
+	keys, err := st.PublicKeys()
+	require.NoError(t, err)
+	for _, key := range keys.Keys {
+		require.Equal(t, string(jose.MLDSA44), key.Algorithm)
+	}
 }
 
 func readSigningKeyRow(t *testing.T, pool *pgxpool.Pool) sqlgen.RotatableSigningKey {

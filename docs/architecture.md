@@ -207,6 +207,8 @@ flowchart LR
 STS publishes the next key before it uses it to sign, and keeps the previous key available for live tokens.
 A PostgreSQL advisory lock ensures that only one replica rotates the shared set at a time.
 Keys rotate when the current key expires.
+Each rotation creates the new next key with the configured `signingAlg`.
+After changing it, the new algorithm signs from the second rotation and the old keys are gone after the third.
 A key rotation failure stops the affected replica.
 
 STS encrypts each private signing key with XChaCha20-Poly1305 before storage.

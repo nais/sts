@@ -33,6 +33,7 @@ type Store struct {
 	rotationInterval time.Duration
 	snapshot         *cache.Snapshot[*keySnapshot]
 	aead             cipher.AEAD
+	signingAlg       jose.SignatureAlgorithm
 }
 
 type keySnapshot struct {
@@ -41,7 +42,7 @@ type keySnapshot struct {
 	expiresAt time.Time
 }
 
-func New(ctx context.Context, pool *pgxpool.Pool, tokenTTL time.Duration, encryptionKey []byte) (*Store, error) {
+func New(ctx context.Context, pool *pgxpool.Pool, signingAlg jose.SignatureAlgorithm, tokenTTL time.Duration, encryptionKey []byte) (*Store, error) {
 	if tokenTTL <= 0 {
 		return nil, fmt.Errorf("token TTL must be positive")
 	}
@@ -57,6 +58,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, tokenTTL time.Duration, encryp
 		// A key remains public for one full rotation after it stops signing.
 		// This must exceed the token lifetime so every live token remains verifiable.
 		rotationInterval: tokenTTL + signingKeyRetentionLeeway,
+		signingAlg:       signingAlg,
 	}
 	snapshot, err := cache.NewSnapshot(keystore.load)
 	if err != nil {
@@ -150,7 +152,7 @@ func (s *Store) ensureInitialSigningKeys(ctx context.Context) error {
 			return fmt.Errorf("read active rotatable signing key: %w", err)
 		}
 
-		keys, err := generateSigningKeys()
+		keys, err := generateSigningKeys(s.signingAlg)
 		if err != nil {
 			return err
 		}
@@ -178,7 +180,7 @@ func (s *Store) rotateSigningKeysInDatabase(ctx context.Context) error {
 			return err
 		}
 
-		rotated, err := keys.rotate()
+		rotated, err := keys.rotate(s.signingAlg)
 		if err != nil {
 			return err
 		}

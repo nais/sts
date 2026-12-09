@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/jackc/pgx/v5/pgxpool"
 	stsapi "github.com/nais/sts/api"
 	"github.com/nais/sts/internal/database/sqlgen"
@@ -33,7 +34,7 @@ import (
 )
 
 var signer = func() *jwk.Signer {
-	s, err := jwk.GenerateSigner()
+	s, err := jwk.GenerateSigner(jose.ES256)
 	if err != nil {
 		panic(err)
 	}
