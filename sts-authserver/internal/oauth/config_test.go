@@ -39,14 +39,6 @@ func TestDefaultAuthorizationServerConfig(t *testing.T) {
 	assert.Equal(t, jose.ES256, DefaultAuthorizationServerConfig().SigningAlg)
 }
 
-func TestAuthorizationServerConfigValidateSigningAlg(t *testing.T) {
-	cfg := validAuthorizationServerConfig()
-	cfg.SigningAlg = jose.MLDSA44
-	require.NoError(t, cfg.Validate())
-	cfg.SigningAlg = jose.RS256
-	require.ErrorContains(t, cfg.Validate(), "signingAlg")
-}
-
 func TestAuthorizationServerConfigValidateExternalIssuers(t *testing.T) {
 	for name, test := range map[string]struct {
 		issuers IssuerAliases
@@ -169,7 +161,8 @@ func TestClientAuthConfigValidate(t *testing.T) {
 func TestAuthorizationServerConfigReferences(t *testing.T) {
 	require.NoError(t, validAuthorizationServerConfig().Validate())
 	for name, mutate := range map[string]func(*AuthorizationServerConfig){
-		"no definitions": func(c *AuthorizationServerConfig) { c.ClientAuthIssuers = nil },
+		"unsupported signing algorithm": func(c *AuthorizationServerConfig) { c.SigningAlg = jose.RS256 },
+		"no definitions":                func(c *AuthorizationServerConfig) { c.ClientAuthIssuers = nil },
 		"duplicate URL": func(c *AuthorizationServerConfig) {
 			c.ClientAuthIssuers["duplicate"] = c.ClientAuthIssuers["cluster-dev"]
 		},

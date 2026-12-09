@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/go-jose/go-jose/v4"
@@ -40,18 +41,14 @@ func Generate(alg jose.SignatureAlgorithm) (Key, error) {
 	switch alg {
 	case jose.ES256:
 		key.Key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		if err != nil {
-			return Key{}, fmt.Errorf("generate signing key: %w", err)
-		}
 	case jose.MLDSA44:
 		key.Key, err = mldsa.GenerateKey(mldsa.MLDSA44())
-		if err != nil {
-			return Key{}, fmt.Errorf("generate signing key: %w", err)
-		}
 	default:
 		return Key{}, ValidateAlgorithm(alg)
 	}
-
+	if err != nil {
+		return Key{}, fmt.Errorf("generate signing key: %w", err)
+	}
 	return key, nil
 }
 
@@ -109,14 +106,41 @@ func (s *Signer) SignJWT(claims any) (string, error) {
 
 type KeySet jose.JSONWebKeySet
 
-// FindKey returns the key with the token's key ID and algorithm. It does not use
-// oidc.FindMatchingKey, which only knows RSA, ECDSA and EdDSA keys.
-func (s KeySet) FindKey(jws *jose.JSONWebSignature) (*Key, error) {
-	keyID, alg := oidc.GetKeyIDAndAlg(jws)
-	for _, key := range s.Keys {
-		if key.KeyID == keyID && key.Algorithm == alg && (key.Use == oidc.KeyUseSignature || key.Use == "") {
-			return &Key{JSONWebKey: key}, nil
+// FindMatchingKey finds the key for a token's key ID and algorithm.
+// ML-DSA keys always carry alg (RFC 9964) and must match it exactly;
+// oidc.FindMatchingKey does not know them. Other keys use
+// oidc.FindMatchingKey, which accepts keys without alg or kid.
+func FindMatchingKey(keyID, alg string, keys ...jose.JSONWebKey) (jose.JSONWebKey, error) {
+	if !strings.HasPrefix(alg, "ML-DSA-") {
+		return oidc.FindMatchingKey(keyID, oidc.KeyUseSignature, alg, keys...)
+	}
+	var candidates []jose.JSONWebKey
+	for _, key := range keys {
+		if key.Algorithm != alg || (key.Use != oidc.KeyUseSignature && key.Use != "") {
+			continue
+		}
+		if key.KeyID == keyID && keyID != "" {
+			return key, nil
+		}
+		if key.KeyID == "" || keyID == "" {
+			candidates = append(candidates, key)
 		}
 	}
-	return nil, oidc.ErrKeyNone
+	switch len(candidates) {
+	case 0:
+		return jose.JSONWebKey{}, oidc.ErrKeyNone
+	case 1:
+		return candidates[0], nil
+	default:
+		return jose.JSONWebKey{}, oidc.ErrKeyMultiple
+	}
+}
+
+func (s KeySet) FindKey(jws *jose.JSONWebSignature) (*Key, error) {
+	keyID, alg := oidc.GetKeyIDAndAlg(jws)
+	key, err := FindMatchingKey(keyID, alg, s.Keys...)
+	if err != nil {
+		return nil, err
+	}
+	return &Key{JSONWebKey: key}, nil
 }
