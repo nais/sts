@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/nais/sts/internal/errs"
+	"github.com/nais/sts/internal/jwk"
 	"github.com/nais/sts/internal/jwt"
 	stsmetrics "github.com/nais/sts/internal/metrics"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
@@ -30,11 +31,13 @@ func NewAuthorizationServer(ctx context.Context, httpClient *http.Client, cfg Au
 		return nil, fmt.Errorf("creating client auth verifier: %w", err)
 	}
 
+	// Accept every supported algorithm, not only cfg.SigningAlg: keys created
+	// with an earlier algorithm stay in the key set until they rotate out.
 	opts := []jwt.TokenVerifierOption{
 		jwt.WithHttpClient(httpClient),
 		jwt.WithIssuer(
 			jwt.Issuer(cfg.Issuer),
-			jwt.WithKeySet(keyStore, string(InternalSigningAlgorithm)),
+			jwt.WithKeySet(keyStore, jwk.SupportedAlgorithms...),
 		),
 		jwt.WithIssuersFrom(clientAuthVerifier),
 	}

@@ -3,8 +3,10 @@ package jwk
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"uuid"
 
 	"github.com/go-jose/go-jose/v4"
@@ -12,7 +14,15 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
-const Algorithm = jose.ES256
+// SupportedAlgorithms lists the algorithms STS can use to sign its own tokens.
+var SupportedAlgorithms = []string{string(jose.ES256), string(jose.MLDSA44)}
+
+func ValidateAlgorithm(alg jose.SignatureAlgorithm) error {
+	if !slices.Contains(SupportedAlgorithms, string(alg)) {
+		return fmt.Errorf("unsupported signing algorithm %q", alg)
+	}
+	return nil
+}
 
 var _ jose.Signer = (*Signer)(nil)
 
@@ -20,17 +30,29 @@ type Key struct {
 	jose.JSONWebKey
 }
 
-func Generate() (Key, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return Key{}, fmt.Errorf("generate signing key: %w", err)
-	}
-	return Key{
-		Key:       key,
+func Generate(alg jose.SignatureAlgorithm) (Key, error) {
+	key := Key{
 		KeyID:     uuid.New().String(),
-		Algorithm: string(Algorithm),
+		Algorithm: string(alg),
 		Use:       oidc.KeyUseSignature,
-	}, nil
+	}
+	var err error
+	switch alg {
+	case jose.ES256:
+		key.Key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			return Key{}, fmt.Errorf("generate signing key: %w", err)
+		}
+	case jose.MLDSA44:
+		key.Key, err = mldsa.GenerateKey(mldsa.MLDSA44())
+		if err != nil {
+			return Key{}, fmt.Errorf("generate signing key: %w", err)
+		}
+	default:
+		return Key{}, ValidateAlgorithm(alg)
+	}
+
+	return key, nil
 }
 
 func (k Key) Public() Key {
@@ -65,8 +87,8 @@ type Signer struct {
 	publicKey Key
 }
 
-func GenerateSigner() (*Signer, error) {
-	key, err := Generate()
+func GenerateSigner(alg jose.SignatureAlgorithm) (*Signer, error) {
+	key, err := Generate(alg)
 	if err != nil {
 		return nil, fmt.Errorf("generate key: %w", err)
 	}

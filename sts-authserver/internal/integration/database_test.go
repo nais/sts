@@ -192,7 +192,7 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 
 	ctx := t.Context()
 	key := newEncryptionKey()
-	st, err := keystore.New(ctx, pool, time.Minute, key)
+	st, err := keystore.New(ctx, pool, jose.ES256, time.Minute, key)
 	require.NoError(t, err)
 	assertEncryptedSigningKeys(t, pool)
 
@@ -210,7 +210,7 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 	}
 
 	// A second replica must load the existing keys instead of creating another set.
-	second, err := keystore.New(ctx, pool, time.Minute, key)
+	second, err := keystore.New(ctx, pool, jose.ES256, time.Minute, key)
 	require.NoError(t, err)
 	secondKeys, err := second.PublicKeys()
 	require.NoError(t, err)
@@ -221,7 +221,7 @@ func testPostgresKeyStore(t *testing.T, pool *pgxpool.Pool) {
 
 	// A replica with another encryption key must fail without replacing the stored keys.
 	before := readSigningKeyRow(t, pool)
-	_, err = keystore.New(ctx, pool, time.Minute, newEncryptionKey())
+	_, err = keystore.New(ctx, pool, jose.ES256, time.Minute, newEncryptionKey())
 	require.ErrorContains(t, err, "decrypt")
 	require.Equal(t, before, readSigningKeyRow(t, pool))
 
