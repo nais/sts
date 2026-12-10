@@ -732,7 +732,7 @@ func assertTokenClaims(
 	verifier, err := jwt.NewTokenVerifier(t.Context(), jwt.WithIssuer(
 		jwt.Issuer(sts.Endpoint()),
 		jwt.WithKeySet(
-			jwt.NewRemoteKeySet(http.DefaultClient, sts.Endpoint("jwks")),
+			jwt.NewRemoteKeySet(t.Context(), http.DefaultClient, sts.Endpoint("jwks"), jwt.DefaultRefresh),
 			jwk.SupportedAlgorithms...,
 		),
 	))

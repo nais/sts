@@ -55,7 +55,7 @@ func NewRegistrators(ctx context.Context, httpClient *nethttp.Client, authServer
 				AuthIssuer:   issuer,
 				AuthSubject:  env.Registrator.Subject,
 				RequiredAlgs: []string{env.Registrator.SigningAlg},
-				KeySet:       jwt.NewRemoteKeySet(httpClient, env.Registrator.RegistratorJwksUri),
+				KeySet:       jwt.NewRemoteKeySet(ctx, httpClient, env.Registrator.RegistratorJwksUri, jwt.DefaultRefresh),
 			}
 		}
 	}
