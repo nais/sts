@@ -127,6 +127,59 @@ func startMockOAuthServer(t testing.TB) testServer {
 	return testServer(addr)
 }
 
+// testIssuer is an OIDC issuer for signing algorithms the mock OAuth server lacks.
+type testIssuer struct {
+	issuer jwt.Issuer
+	signer *jwk.Signer
+}
+
+func startTestIssuer(t testing.TB, alg jose.SignatureAlgorithm) testIssuer {
+	t.Helper()
+	signer, err := jwk.GenerateSigner(alg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer":                                server.URL,
+			"jwks_uri":                              server.URL + "/jwks",
+			"id_token_signing_alg_values_supported": []string{signer.Algorithm()},
+		})
+	})
+	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(signer.PublicKeySet())
+	})
+	return testIssuer{issuer: jwt.Issuer(server.URL), signer: signer}
+}
+
+// subjectToken returns a signed token and its claims as verified by STS's verifier.
+func (i testIssuer) subjectToken(t testing.TB) (string, *jwt.AccessTokenClaims) {
+	t.Helper()
+	now := time.Now()
+	token, err := i.signer.SignJWT(map[string]any{
+		"iss": i.issuer, "sub": "subject", "aud": "some-audience", "jti": rand.Text(),
+		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+		"custom": "value",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	verifier, err := jwt.NewTokenVerifier(t.Context(), jwt.WithIssuer(i.issuer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := verifier.Verify(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token, claims
+}
+
 func startSts(t testing.TB, oauthServer testServer, opts ...func(*oauth.AuthorizationServerConfig)) testServerConfig {
 	t.Helper()
 
