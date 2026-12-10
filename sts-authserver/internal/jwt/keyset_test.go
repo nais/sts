@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/nais/sts/internal/jwk"
@@ -34,28 +35,32 @@ func TestRemoteKeySet(t *testing.T) {
 	es256Key, err := json.Marshal(es256.PublicKeySet().Keys[0])
 	require.NoError(t, err)
 
+	// Without MinInterval, every unknown key triggers a fetch.
+	noWait := jwt.RefreshConfig{Interval: time.Hour}
 	for name, test := range map[string]struct {
+		refresh jwt.RefreshConfig
 		cached  *jwk.Signer // verified first, so its key is cached
 		served  string      // JWKS served afterwards
 		signer  *jwk.Signer
 		wantErr bool
 	}{
-		"uses cached key":                   {cached: es256, served: jwks(mldsa), signer: es256},
-		"refetches unknown kid":             {cached: es256, served: jwks(mldsa), signer: mldsa},
-		"refetches rotated key without kid": {cached: noKid, served: jwks(rotatedNoKid), signer: rotatedNoKid},
-		"skips unsupported key types":       {served: `{"keys":[{"kty":"unknown","kid":"other"},` + string(es256Key) + `]}`, signer: es256},
-		"rejects unknown key":               {served: jwks(es256), signer: mldsa, wantErr: true},
+		"uses cached key":                   {refresh: noWait, cached: es256, served: jwks(mldsa), signer: es256},
+		"refetches unknown kid":             {refresh: noWait, cached: es256, served: jwks(mldsa), signer: mldsa},
+		"refetches rotated key without kid": {refresh: noWait, cached: noKid, served: jwks(rotatedNoKid), signer: rotatedNoKid},
+		"skips unsupported key types":       {refresh: noWait, served: `{"keys":[{"kty":"unknown","kid":"other"},` + string(es256Key) + `]}`, signer: es256},
+		"rejects unknown key":               {refresh: noWait, served: jwks(es256), signer: mldsa, wantErr: true},
+		"waits before refetching":           {refresh: jwt.RefreshConfig{Interval: time.Hour, MinInterval: time.Hour}, cached: es256, served: jwks(mldsa), signer: mldsa, wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var body atomic.Value
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write([]byte(body.Load().(string)))
-			}))
-			t.Cleanup(server.Close)
-			keySet := jwt.NewRemoteKeySet(server.Client(), server.URL)
-
 			if test.cached != nil {
 				body.Store(jwks(test.cached))
+			} else {
+				body.Store(test.served)
+			}
+			keySet := startJWKSServer(t, &body, test.refresh)
+
+			if test.cached != nil {
 				_, err := keySet.VerifySignature(t.Context(), signJWS(t, test.cached))
 				require.NoError(t, err)
 			}
@@ -69,6 +74,30 @@ func TestRemoteKeySet(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("refreshes in background", func(t *testing.T) {
+		var body atomic.Value
+		body.Store(jwks(es256))
+		keySet := startJWKSServer(t, &body, jwt.RefreshConfig{Interval: 10 * time.Millisecond, MinInterval: time.Hour})
+		_, err := keySet.VerifySignature(t.Context(), signJWS(t, es256))
+		require.NoError(t, err)
+
+		// MinInterval keeps unknown keys from triggering a fetch, so only the background refresh can load mldsa.
+		body.Store(jwks(mldsa))
+		require.Eventually(t, func() bool {
+			_, err := keySet.VerifySignature(t.Context(), signJWS(t, mldsa))
+			return err == nil
+		}, time.Second, 10*time.Millisecond)
+	})
+}
+
+func startJWKSServer(t *testing.T, body *atomic.Value, refresh jwt.RefreshConfig) *jwt.RemoteKeySet {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body.Load().(string)))
+	}))
+	t.Cleanup(server.Close)
+	return jwt.NewRemoteKeySet(t.Context(), server.Client(), server.URL, refresh)
 }
 
 func signJWS(t *testing.T, signer *jwk.Signer) *jose.JSONWebSignature {

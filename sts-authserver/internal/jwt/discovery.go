@@ -17,6 +17,7 @@ type issuerMetadata struct {
 	IDTokenSigningAlgs []string `json:"id_token_signing_alg_values_supported"`
 }
 
+// The returned key set fetches keys in the background until ctx is cancelled.
 func discoverRemoteKeySet(ctx context.Context, issuer Issuer, client *http.Client) (oidc.KeySet, []string, error) {
 	base := strings.TrimSuffix(string(issuer), "/")
 	metadata, found, err := fetchIssuerMetadata(ctx, client, base+oidc.DiscoveryEndpoint)
@@ -43,7 +44,7 @@ func discoverRemoteKeySet(ctx context.Context, issuer Issuer, client *http.Clien
 			return nil, nil, fmt.Errorf("issuer advertises no supported asymmetric signing algorithms: %q", metadata.IDTokenSigningAlgs)
 		}
 	}
-	return NewRemoteKeySet(client, metadata.JWKSURI), algorithms, nil
+	return NewRemoteKeySet(ctx, client, metadata.JWKSURI, DefaultRefresh), algorithms, nil
 }
 
 func fetchIssuerMetadata(ctx context.Context, client *http.Client, endpoint string) (issuerMetadata, bool, error) {

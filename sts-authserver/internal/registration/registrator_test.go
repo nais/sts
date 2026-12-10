@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	nethttp "net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,8 +20,10 @@ import (
 func TestRegistratorUsesExplicitIssuerBinding(t *testing.T) {
 	var server *httptest.Server
 	var discoveryRequests atomic.Int32
-	server = httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, _ *nethttp.Request) {
-		discoveryRequests.Add(1)
+	server = httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		if strings.Contains(r.URL.Path, "/.well-known/") {
+			discoveryRequests.Add(1)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"issuer": server.URL + "/bound", "jwks_uri": server.URL + "/jwks",
@@ -107,7 +110,7 @@ func TestRegistratorVerifiesAPIClientStatement(t *testing.T) {
 	signed := <-captured
 	registrator := Registrator{
 		RequiredAlgs: []string{string(api.SoftwareStatementSigningAlgorithm)},
-		KeySet:       jwt.NewRemoteKeySet(server.Client(), server.URL+"/jwks"),
+		KeySet:       jwt.NewRemoteKeySet(t.Context(), server.Client(), server.URL+"/jwks", jwt.DefaultRefresh),
 	}
 	verified, err := registrator.VerifySoftwareStatement(t.Context(), signed)
 	require.NoError(t, err)
