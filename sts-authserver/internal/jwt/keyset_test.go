@@ -1,6 +1,7 @@
 package jwt_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -89,6 +90,41 @@ func TestRemoteKeySet(t *testing.T) {
 			return err == nil
 		}, time.Second, 10*time.Millisecond)
 	})
+}
+
+func TestRemoteKeySetSharesFetch(t *testing.T) {
+	signer, err := jwk.GenerateSigner(jose.ES256)
+	require.NoError(t, err)
+	var requests atomic.Int32
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		<-release
+		_ = json.NewEncoder(w).Encode(signer.PublicKeySet())
+	}))
+	t.Cleanup(server.Close)
+	keySet := jwt.NewRemoteKeySet(t.Context(), server.Client(), server.URL, jwt.RefreshConfig{Interval: time.Hour, MinInterval: time.Hour})
+	require.Eventually(t, func() bool { return requests.Load() == 1 }, time.Second, time.Millisecond)
+
+	// Both callers miss while the startup fetch is blocked and must wait for it.
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	canceled, verified := make(chan error, 1), make(chan error, 1)
+	jws := signJWS(t, signer)
+	go func() {
+		_, err := keySet.VerifySignature(cancelCtx, jws)
+		canceled <- err
+	}()
+	go func() {
+		_, err := keySet.VerifySignature(t.Context(), jws)
+		verified <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	require.ErrorIs(t, <-canceled, context.Canceled)
+	close(release)
+
+	require.NoError(t, <-verified)
+	require.EqualValues(t, 1, requests.Load())
 }
 
 func startJWKSServer(t *testing.T, body *atomic.Value, refresh jwt.RefreshConfig) *jwt.RemoteKeySet {

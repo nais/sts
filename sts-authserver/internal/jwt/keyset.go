@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
-	"github.com/nais/sts/internal/cache"
 	"github.com/nais/sts/internal/jwk"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"golang.org/x/sync/singleflight"
@@ -36,7 +36,7 @@ type RemoteKeySet struct {
 	client      *http.Client
 	url         string
 	minInterval time.Duration
-	snapshot    *cache.Snapshot[jwk.KeySet]
+	keys        atomic.Pointer[jwk.KeySet]
 	fetch       singleflight.Group
 
 	mu        sync.Mutex
@@ -49,57 +49,79 @@ var _ oidc.KeySet = (*RemoteKeySet)(nil)
 // starting right away without blocking the caller.
 func NewRemoteKeySet(ctx context.Context, client *http.Client, url string, refresh RefreshConfig) *RemoteKeySet {
 	r := &RemoteKeySet{client: client, url: url, minInterval: refresh.MinInterval}
-	r.snapshot, _ = cache.NewSnapshot(r.fetchKeys) // only fails for a nil loader
-	r.snapshot.Trigger()
-	go func() {
-		err := r.snapshot.RunPeriodic(ctx, refresh.Interval, func(err error) {
-			slog.WarnContext(ctx, "refresh JWKS", "url", url, "error", err)
-		})
-		if err != nil {
-			slog.ErrorContext(ctx, "run JWKS refresh", "url", url, "error", err)
-		}
-	}()
+	r.keys.Store(&jwk.KeySet{})
+	go r.run(ctx, refresh.Interval)
 	return r
 }
 
+func (r *RemoteKeySet) run(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if err := r.refresh(ctx, true); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "refresh JWKS", "url", r.url, "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func (r *RemoteKeySet) VerifySignature(ctx context.Context, jws *jose.JSONWebSignature) ([]byte, error) {
-	cached, _ := r.snapshot.Current()
-	if key, err := cached.FindKey(jws); err == nil {
-		payload, err := key.Verify(jws)
-		if err == nil {
-			return payload, nil
-		}
-		// A key with the token's kid is the issuer's key for it; refetching won't help.
-		// Without a kid, the issuer may have replaced its only key.
-		if keyID, _ := oidc.GetKeyIDAndAlg(jws); keyID != "" && key.KeyID == keyID {
-			return nil, err
-		}
+	payload, retry, err := r.verifyWithCachedKeys(jws)
+	if !retry {
+		return payload, err
 	}
 
 	// The issuer may have rotated its keys.
-	if err := r.refresh(ctx); err != nil {
+	if err := r.refresh(ctx, false); err != nil {
 		return nil, err
 	}
-	keys, _ := r.snapshot.Current()
-	key, err := keys.FindKey(jws)
-	if err != nil {
-		return nil, fmt.Errorf("find verification key: %w", err)
-	}
-	return key.Verify(jws)
+	payload, _, err = r.verifyWithCachedKeys(jws)
+	return payload, err
 }
 
-// refresh fetches the keys unless the last fetch was less than minInterval ago.
-// Concurrent callers share one fetch, which is not canceled with ctx because
-// other callers may wait for it.
-func (r *RemoteKeySet) refresh(ctx context.Context) error {
+// verifyWithCachedKeys verifies jws with the cached keys. retry reports whether
+// fetching the keys again might help: no key matched, or the matched key was a
+// guess because the token or the key has no kid.
+func (r *RemoteKeySet) verifyWithCachedKeys(jws *jose.JSONWebSignature) (payload []byte, retry bool, err error) {
+	key, err := r.keys.Load().FindKey(jws)
+	if err != nil {
+		return nil, true, fmt.Errorf("find verification key: %w", err)
+	}
+	payload, err = key.Verify(jws)
+	if err != nil {
+		keyID, _ := oidc.GetKeyIDAndAlg(jws)
+		exactMatch := keyID != "" && key.KeyID == keyID
+		return nil, !exactMatch, err
+	}
+	return payload, false, nil
+}
+
+// refresh fetches and stores the keys. Unless force is set, it does nothing
+// if the last fetch finished less than minInterval ago. Concurrent callers,
+// including the background refresh, share one fetch. The fetch is not
+// canceled with ctx because other callers may wait for it.
+func (r *RemoteKeySet) refresh(ctx context.Context, force bool) error {
 	result := r.fetch.DoChan("", func() (any, error) {
 		r.mu.Lock()
 		recent := time.Since(r.lastFetch) < r.minInterval
 		r.mu.Unlock()
-		if recent {
+		if recent && !force {
 			return nil, nil
 		}
-		return nil, r.snapshot.Refresh(context.WithoutCancel(ctx))
+
+		keys, err := r.fetchKeys(context.WithoutCancel(ctx))
+		if err == nil {
+			r.keys.Store(&keys)
+		}
+		// Set after storing the keys, so a caller that skips the fetch sees them.
+		r.mu.Lock()
+		r.lastFetch = time.Now()
+		r.mu.Unlock()
+		return nil, err
 	})
 	select {
 	case <-ctx.Done():
@@ -110,14 +132,6 @@ func (r *RemoteKeySet) refresh(ctx context.Context) error {
 }
 
 func (r *RemoteKeySet) fetchKeys(ctx context.Context) (jwk.KeySet, error) {
-	// Record the end of the fetch, so a token that misses while a fetch is
-	// running waits for it and fetches again, instead of being rejected.
-	defer func() {
-		r.mu.Lock()
-		r.lastFetch = time.Now()
-		r.mu.Unlock()
-	}()
-
 	var set struct {
 		Keys []json.RawMessage `json:"keys"`
 	}
