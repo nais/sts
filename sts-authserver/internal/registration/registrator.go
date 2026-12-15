@@ -9,7 +9,6 @@ import (
 	"github.com/nais/sts/internal/http"
 	"github.com/nais/sts/internal/jwt"
 	"github.com/nais/sts/internal/oauth"
-	"github.com/zitadel/oidc/v3/pkg/client/rp"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
@@ -56,7 +55,7 @@ func NewRegistrators(ctx context.Context, httpClient *nethttp.Client, authServer
 				AuthIssuer:   issuer,
 				AuthSubject:  env.Registrator.Subject,
 				RequiredAlgs: []string{env.Registrator.SigningAlg},
-				KeySet:       rp.NewRemoteKeySet(httpClient, env.Registrator.RegistratorJwksUri),
+				KeySet:       jwt.NewRemoteKeySet(ctx, httpClient, env.Registrator.RegistratorJwksUri, jwt.DefaultRefresh),
 			}
 		}
 	}
