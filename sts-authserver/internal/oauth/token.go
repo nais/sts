@@ -12,8 +12,6 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
-const InternalSigningAlgorithm = jwk.Algorithm
-
 type STSTokenClaims struct {
 	Issuer           string        `json:"iss"`
 	Subject          string        `json:"sub,omitempty"`

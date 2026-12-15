@@ -11,6 +11,7 @@ authorizationServer:
     name1: http://localhost:3004/subject1
     name2: http://localhost:3004/subject2
   tokenExpiry: "1h"
+  signingAlg: ES256 # ES256 (default) or ML-DSA-44
   clientAuthIssuers:
     cluster-fss:
       issuer: http://localhost:3004/env1

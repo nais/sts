@@ -15,16 +15,16 @@ type signingKeys struct {
 	previous, current, next jwk.Key
 }
 
-func generateSigningKeys() (*signingKeys, error) {
-	previous, err := jwk.Generate()
+func generateSigningKeys(alg jose.SignatureAlgorithm) (*signingKeys, error) {
+	previous, err := jwk.Generate(alg)
 	if err != nil {
 		return nil, err
 	}
-	current, err := jwk.Generate()
+	current, err := jwk.Generate(alg)
 	if err != nil {
 		return nil, err
 	}
-	next, err := jwk.Generate()
+	next, err := jwk.Generate(alg)
 	if err != nil {
 		return nil, err
 	}
@@ -66,8 +66,10 @@ func signingKeysFromRow(row sqlgen.RotatableSigningKey, aead cipher.AEAD) (*sign
 	return &keys, nil
 }
 
-func (k signingKeys) rotate() (*signingKeys, error) {
-	next, err := jwk.Generate()
+// rotate creates the new next key with alg, so a changed algorithm replaces
+// the old keys over the following rotations.
+func (k signingKeys) rotate(alg jose.SignatureAlgorithm) (*signingKeys, error) {
+	next, err := jwk.Generate(alg)
 	if err != nil {
 		return nil, err
 	}
