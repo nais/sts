@@ -129,11 +129,22 @@ func TestRemoteKeySetSharesFetch(t *testing.T) {
 
 func startJWKSServer(t *testing.T, body *atomic.Value, refresh jwt.RefreshConfig) *jwt.RemoteKeySet {
 	t.Helper()
+	started := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
 		_, _ = w.Write([]byte(body.Load().(string)))
 	}))
 	t.Cleanup(server.Close)
-	return jwt.NewRemoteKeySet(t.Context(), server.Client(), server.URL, refresh)
+	keySet := jwt.NewRemoteKeySet(t.Context(), server.Client(), server.URL, refresh)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("startup JWKS request did not begin")
+	}
+	return keySet
 }
 
 func signJWS(t *testing.T, signer *jwk.Signer) *jose.JSONWebSignature {
