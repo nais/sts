@@ -97,6 +97,8 @@ tolerations: []
 # Allow HTTPS egress to registrator JWKS and external issuer hosts if the GKE API is available.
 fqdnNetworkPolicy:
   enabled: true
+  # Extra hosts to allow, e.g. JWKS hosts that differ from the issuer host.
+  extraHosts: []
 
 postgresqlEnabled: true
 postgresql:

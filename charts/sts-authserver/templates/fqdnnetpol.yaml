@@ -1,13 +1,17 @@
 {{- if and .Values.fqdnNetworkPolicy.enabled (.Capabilities.APIVersions.Has "networking.gke.io/v1alpha3") }}
 {{- $hosts := list }}
+{{- range $name, $cfg := .Values.config.authorizationServer.clientAuthIssuers }}
+{{- $issuer := required (printf "clientAuthIssuers.%s.issuer is required" $name) $cfg.issuer }}
+{{- $hosts = append $hosts (required (printf "client auth issuer %q must have a hostname" $issuer) (urlParse $issuer).hostname) }}
+{{- end }}
 {{- range .Values.config.authorizationServer.environments }}
-{{- $url := required "registrator.registratorJwksUri is required" .registrator.registratorJwksUri }}
-{{- $hosts = append $hosts (urlParse $url).hostname }}
+{{- $url := required "registrator.registratorJwksUri is required" (dig "registrator" "registratorJwksUri" "" .) }}
+{{- $hosts = append $hosts (required (printf "registratorJwksUri %q must have a hostname" $url) (urlParse $url).hostname) }}
 {{- end }}
 {{- range $alias, $url := (include "sts.externalIssuers" . | mustFromJson) }}
-{{- $host := required (printf "external issuer %q must have a hostname" $alias) (urlParse $url).hostname }}
-{{- $hosts = append $hosts $host }}
+{{- $hosts = append $hosts (required (printf "external issuer %q must have a hostname" $alias) (urlParse $url).hostname) }}
 {{- end }}
+{{- $hosts = concat $hosts (.Values.fqdnNetworkPolicy.extraHosts | default list) }}
 apiVersion: networking.gke.io/v1alpha3
 kind: FQDNNetworkPolicy
 metadata:

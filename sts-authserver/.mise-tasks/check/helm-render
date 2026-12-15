@@ -102,14 +102,14 @@ fqdn_policy --api-versions networking.gke.io/v1alpha3 \
   ]' | jq -e '
     .kind == "FQDNNetworkPolicy" and
     .spec.egress == [{
-      "to": [{"fqdns": ["op.example.com", "other.example.com"]}],
+      "to": [{"fqdns": ["kubernetes.default.svc", "op.example.com", "other.example.com"]}],
       "ports": [{"protocol": "TCP", "port": 443}]
     }]
   ' >/dev/null
 
 fqdn_policy --api-versions networking.gke.io/v1alpha3 --set-json "$fasit_issuers" | jq -e '
     .spec.egress == [{
-      "to": [{"fqdns": ["sts-operator.environment.tenant.cloud.nais.io", "identity.example.com"]}],
+      "to": [{"fqdns": ["kubernetes.default.svc", "sts-operator.environment.tenant.cloud.nais.io", "identity.example.com"]}],
       "ports": [{"protocol": "TCP", "port": 443}]
     }]
   ' >/dev/null
