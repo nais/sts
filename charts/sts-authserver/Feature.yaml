@@ -51,7 +51,7 @@ values:
     computed:
       template: |
         {{ range $obj := .Envs }}
-        {{ if and (hasPrefix $.Env.name $obj.name) (not (empty $obj.apiserver_oidc_issuer)) }}
+        {{ if and (hasPrefix $.Env.name $obj.name) ($obj.apiserver_oidc_issuer) (ne $obj.name "ci-fss") }}
         - name: {{ $obj.name | quote }}
           clientAuthIssuers: [{{ $obj.name | quote }}]
           registrator:
