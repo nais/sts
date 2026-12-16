@@ -130,3 +130,18 @@ Errors follow [RFC 6749, section 5.2](https://www.rfc-editor.org/rfc/rfc6749.htm
 | 401 | `invalid_token` | Registrator bearer token authentication failed. |
 | 415 | `invalid_request` | `Content-Type` is not `application/json`. |
 | 500 | `server_error` | Internal server error. |
+
+## Go client
+
+If you are building a registrator in Go, use the standalone
+[`sts-authserver/api`](../sts-authserver/api/) module (`github.com/nais/sts/api`),
+which is the same client used by `sts-operator`:
+
+- `NewRegistrationClient(issuer, authTokenCallback, opts...)` generates an
+  in-memory ES256 signing key pair and configures bearer token retrieval (use
+  `TokenFromFile` to read a rotating token file).
+- `Register(ctx, SoftwareStatement)` signs the software statement and submits
+  it to `/v1/registration/client`; `Delete(ctx, clientID)` deletes a client.
+- `PublicKeySet()` and `PublicKeySetHandler` expose the public signing key for
+  your `/jwks` endpoint.
+- `FetchSTSMetadata(ctx)` fetches the authserver's discovery document.
