@@ -16,7 +16,6 @@ func TestSoftwareStatementValidate(t *testing.T) {
 					Namespace: "team-b", Name: "workload-2",
 					Roles: []string{"reader", "writer"},
 				}},
-				AllowedNamespaces:    []string{"team-c", "team-d"},
 				AllowedImpersonators: []api.ImpersonatorSubject{"alice"},
 			},
 		}
@@ -38,10 +37,6 @@ func TestSoftwareStatementValidate(t *testing.T) {
 		"missing impersonator subject": {
 			mutate:  func(s *SoftwareStatement) { s.AuthorizationPolicy.AllowedImpersonators[0] = "" },
 			wantErr: "allowed impersonator 0",
-		},
-		"invalid allowed namespace": {
-			mutate:  func(s *SoftwareStatement) { s.AuthorizationPolicy.AllowedNamespaces[1] = "*" },
-			wantErr: "allowed namespace 1",
 		},
 	}
 

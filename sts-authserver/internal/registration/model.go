@@ -34,12 +34,6 @@ func (s SoftwareStatement) validate() error {
 		}
 	}
 
-	for i, namespace := range s.AuthorizationPolicy.AllowedNamespaces {
-		if err := oauth.Name(namespace).Validate(); err != nil {
-			return fmt.Errorf("allowed namespace %d: %w", i, err)
-		}
-	}
-
 	return nil
 }
 

@@ -66,22 +66,16 @@ type AuthorizationPolicy struct {
 	Namespaces []NamespacePolicy `json:"namespaces,omitempty"`
 }
 
-// +kubebuilder:validation:AtLeastOneOf=allowAll;clients
 type NamespacePolicy struct {
 	// Name is the clients' namespace.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63
 	// +kubebuilder:validation:Pattern=`^[a-z]([-a-z0-9]*[a-z0-9])?$`
 	Name string `json:"name"`
-	// AllowAll allows every client in the namespace to get tokens. This rule adds no roles; to give
-	// a client roles, list that client under clients and set its roles.
-	// +optional
-	AllowAll bool `json:"allowAll,omitempty"`
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MinItems=1
-	// +optional
-	Clients []ClientPolicy `json:"clients,omitempty"`
+	Clients []ClientPolicy `json:"clients"`
 }
 
 type ClientPolicy struct {

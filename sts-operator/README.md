@@ -15,18 +15,17 @@ spec:
   authorizationPolicy:
     namespaces:
       - name: team-a
-        allowAll: true
         clients:
           - name: workload-a
             roles: [x, y]
 ```
 
-In this example, every client in `team-a` can get a token with `workload-b` as
-the audience. Only `workload-a` gets roles `x` and `y`.
+In this example, `workload-a` in `team-a` can get a token with `workload-b` as
+the audience, with roles `x` and `y`.
 
 Set `authorizationPolicy.allowAll: true` to allow every registered client. If
 you omit the policy, no client can get a token for that audience. Each namespace
-entry needs `allowAll` or `clients`.
+entry needs at least one client under `clients`.
 
 - [API types](api/nais.io/v1/oauthclient_types.go)
 - [CRD manifest](config/crd/bases/nais.io_oauthclients.yaml)

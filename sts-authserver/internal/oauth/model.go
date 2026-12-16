@@ -61,10 +61,9 @@ type Client struct {
 
 // AuthorizationPolicy should be kept in sync with the public API [api.AuthorizationPolicy].
 type AuthorizationPolicy struct {
-	AllowAll          bool               `json:"allow_all,omitempty"`
-	AllowedNamespaces []string           `json:"allowed_namespaces,omitempty"`
-	AllowedScopes     []string           `json:"allowed_scopes,omitempty"`
-	Clients           []AuthorizedClient `json:"clients,omitempty"`
+	AllowAll      bool               `json:"allow_all,omitempty"`
+	AllowedScopes []string           `json:"allowed_scopes,omitempty"`
+	Clients       []AuthorizedClient `json:"clients,omitempty"`
 	// AllowedImpersonators identifies principals allowed to act as this client.
 	AllowedImpersonators []ImpersonatorSubject `json:"allowed_impersonators,omitempty"`
 }

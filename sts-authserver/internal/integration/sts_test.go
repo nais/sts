@@ -216,58 +216,39 @@ func TestSts(t *testing.T) {
 			require.Equal(t, http.StatusNoContent, status)
 		})
 
-		t.Run("authorizes wildcard policy consumers", func(t *testing.T) {
-			namespaceConsumer := newClientFixture("env2", "wildcard-team", "consumer")
+		t.Run("authorizes allow-all policy consumers", func(t *testing.T) {
 			otherConsumer := newClientFixture("env2", "other-team", "consumer")
-			for _, consumer := range []clientFixture{namespaceConsumer, otherConsumer} {
-				status, response := postRegistration[api.ClientRegistrationResponse](t, stsAddress, otherRegistratorToken, api.ClientRegistration{
-					SoftwareStatement: signSoftwareStatement(t, api.SoftwareStatement{Client: consumer.apiClient()}),
-				})
-				require.Equal(t, http.StatusOK, status, response)
-			}
+			status, response := postRegistration[api.ClientRegistrationResponse](t, stsAddress, otherRegistratorToken, api.ClientRegistration{
+				SoftwareStatement: signSoftwareStatement(t, api.SoftwareStatement{Client: otherConsumer.apiClient()}),
+			})
+			require.Equal(t, http.StatusOK, status, response)
 
 			target := statement
 			target.Client.Name = "wildcard-target"
 			targetClientID := "env1:namespace1:wildcard-target"
-			register := func(policy api.AuthorizationPolicy) {
-				t.Helper()
-				target.AuthorizationPolicy = policy
-				status, response := postRegistration[api.ClientRegistrationResponse](t, stsAddress, registratorToken, api.ClientRegistration{
-					SoftwareStatement: signSoftwareStatement(t, target),
-				})
-				require.Equal(t, http.StatusOK, status, response)
-			}
-			register(api.AuthorizationPolicy{AllowedNamespaces: []string{"wildcard-team"}})
-
-			namespaceAssertion := getClientToken(t, oauthServer, namespaceConsumer)
-			namespaceToken := requireTokenAfterRefresh(t, stsAddress, tokenExchangeForm(namespaceAssertion, subjectToken, targetClientID))
-			claims := assertTokenClaims(t, stsAddress, namespaceToken, targetClientID, namespaceConsumer.ID, func(*oauth.STSTokenClaims) {}, oauth.Roles(nil))
-			assert.NotContains(t, claims.Claims, "urn:nais:roles")
-
-			otherAssertion := getClientToken(t, oauthServer, otherConsumer)
-			denial := stsToken[errs.ErrorResponse](t, stsAddress, tokenExchangeForm(otherAssertion, subjectToken, targetClientID))
-			require.Equal(t, "invalid_target", denial.Code)
-
 			// Client roles take precedence over allow-all, so Client1 keeps its role.
-			register(api.AuthorizationPolicy{
+			target.AuthorizationPolicy = api.AuthorizationPolicy{
 				AllowAll: true,
 				Clients:  []api.AuthorizedClient{{Client: fixtures.Client1.apiClient(), Roles: []string{fixtures.Role}}},
+			}
+			status, response = postRegistration[api.ClientRegistrationResponse](t, stsAddress, registratorToken, api.ClientRegistration{
+				SoftwareStatement: signSoftwareStatement(t, target),
 			})
-			assert.Eventually(t, func() bool {
-				// A success response decodes as an error response without a code.
-				return stsToken[errs.ErrorResponse](t, stsAddress, tokenExchangeForm(otherAssertion, subjectToken, targetClientID)).Code == ""
-			}, 5*time.Second, 10*time.Millisecond)
+			require.Equal(t, http.StatusOK, status, response)
+
+			otherAssertion := getClientToken(t, oauthServer, otherConsumer)
+			otherToken := requireTokenAfterRefresh(t, stsAddress, tokenExchangeForm(otherAssertion, subjectToken, targetClientID))
+			claims := assertTokenClaims(t, stsAddress, otherToken, targetClientID, otherConsumer.ID, func(*oauth.STSTokenClaims) {}, oauth.Roles(nil))
+			assert.NotContains(t, claims.Claims, "urn:nais:roles")
 
 			client1Assertion := getClientToken(t, oauthServer, fixtures.Client1)
 			client1Token := stsToken[oauth.AccessTokenResponse](t, stsAddress, tokenExchangeForm(client1Assertion, subjectToken, targetClientID))
 			assertTokenClaims(t, stsAddress, client1Token, targetClientID, fixtures.Client1.ID, func(*oauth.STSTokenClaims) {})
 
-			status, _ := deleteRegistration[errs.ErrorResponse](t, stsAddress, registratorToken, targetClientID)
+			status, _ = deleteRegistration[errs.ErrorResponse](t, stsAddress, registratorToken, targetClientID)
 			require.Equal(t, http.StatusNoContent, status)
-			for _, consumer := range []clientFixture{namespaceConsumer, otherConsumer} {
-				status, _ = deleteRegistration[errs.ErrorResponse](t, stsAddress, otherRegistratorToken, consumer.ID)
-				require.Equal(t, http.StatusNoContent, status)
-			}
+			status, _ = deleteRegistration[errs.ErrorResponse](t, stsAddress, otherRegistratorToken, otherConsumer.ID)
+			require.Equal(t, http.StatusNoContent, status)
 		})
 
 		t.Run("consumer cannot grant itself access to another target", func(t *testing.T) {

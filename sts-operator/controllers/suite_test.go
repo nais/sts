@@ -227,8 +227,7 @@ func TestOAuthClientReconciler(t *testing.T) {
 			AllowAll: true,
 			Namespaces: []stsv1.NamespacePolicy{
 				{
-					Name:     "team1",
-					AllowAll: true,
+					Name: "team1",
 					Clients: []stsv1.ClientPolicy{
 						{Name: "consumer1", Roles: []string{"reader"}},
 						// Roles are optional.
@@ -236,7 +235,6 @@ func TestOAuthClientReconciler(t *testing.T) {
 					},
 				},
 				{Name: "team2", Clients: []stsv1.ClientPolicy{{Name: "consumer1"}}},
-				{Name: "team3", AllowAll: true},
 			},
 		}
 		require.NoError(t, k8sClient.Update(ctx, oauthClient))
@@ -258,8 +256,7 @@ func TestOAuthClientReconciler(t *testing.T) {
 		assert.Equal(t, stsapi.SoftwareStatement{
 			Client: stsapi.Client{Namespace: namespace, Name: appName},
 			AuthorizationPolicy: stsapi.AuthorizationPolicy{
-				AllowAll:          true,
-				AllowedNamespaces: []string{"team1", "team3"},
+				AllowAll: true,
 				Clients: []stsapi.AuthorizedClient{
 					{Client: stsapi.Client{Namespace: "team1", Name: "consumer1"}, Roles: []string{"reader"}},
 					{Client: stsapi.Client{Namespace: "team1", Name: "consumer2"}},
