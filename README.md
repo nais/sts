@@ -11,27 +11,28 @@ exchange chain.
 ## What it does
 
 - **Token exchange ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)):**
-  Exchange a workload's own Kubernetes service account token, a token from a
-  configured external identity provider, or a previous STS token for a new token
-  targeting one downstream service.
-- **Explicit authorization policies:** Targets own their policies via Kubernetes
-  `OAuthClient` resources, naming which clients can request tokens for them and
-  which `urn:nais:roles` claims those tokens carry.
+  Exchange a workload's identity token (such as a Kubernetes service account
+  token), a token from a configured external identity provider, or a previous
+  STS token for a new token targeting one downstream service.
+- **Explicit authorization policies:** Targets own their policies (submitted
+  through a trusted registrator such as `sts-operator`), naming which clients
+  can request tokens for them and which `urn:nais:roles` claims those tokens
+  carry.
 - **Call-chain auditing & impersonation:** Issued tokens track callers in
   `client_id` and `urn:nais:call_chain`, preserve the original issuer in
   `urn:nais:idp` / `urn:nais:idp_alias`, and support opt-in, auditable
-  impersonation via `OAuthImpersonation`.
+  impersonation.
 
 ## How it works
 
 ```text
-              Kubernetes API server (workload issuer)
+          Workload identity issuer (e.g. Kubernetes API server)
                     /                      \
   issues identity token                issues identity token
                 ▼                            ▼
-           sts-operator                    Client
+   Registrator (e.g. sts-operator)         Client
                 │                            │
- registers OAuthClient & policies     exchanges token
+  registers clients & policies        exchanges token
                 │                   with identity token
                 └──────────► STS ◄───────────┘
                              │
@@ -40,7 +41,10 @@ exchange chain.
                            Client ── presents token ──► Target
 ```
 
-A target workload declares who can call it with an `OAuthClient`:
+STS itself is not tied to Kubernetes: it accepts any configured OIDC workload
+issuer (with configurable claim mappings) and any trusted registrator. On
+Kubernetes, `sts-operator` acts as the registrator, and a target workload
+declares who can call it with an `OAuthClient`:
 
 ```yaml
 apiVersion: nais.io/v1
@@ -105,9 +109,9 @@ Run `mise tasks --all` to see all available tasks.
 
 ## Documentation
 
-- [Architecture](docs/architecture.md) — components, request flows, caching snapshots, and signing key rotation
-- [Client usage](docs/usage.md) — token exchange requests, JWT claims, chained exchanges, and validation rules
-- [Client registration](docs/registration.md) — registration API and signed software statements
-- [Configuration](docs/configuration.md) — authserver `config.yaml` reference, authentication modes, and signing-key encryption
-- [Benchmarks](docs/benchmarks.md) — local, remote, and in-cluster benchmarks and observability
-- [Branch deployments](docs/deployment.md) — deploying test branches to `dev-nais`
+- [Architecture](docs/architecture.md): components, request flows, caching snapshots, and signing key rotation
+- [Client usage](docs/usage.md): token exchange requests, JWT claims, chained exchanges, and validation rules
+- [Client registration](docs/registration.md): registration API and signed software statements
+- [Configuration](docs/configuration.md): authserver `config.yaml` reference, authentication modes, and signing-key encryption
+- [Benchmarks](docs/benchmarks.md): local, remote, and in-cluster benchmarks and observability
+- [Branch deployments](docs/deployment.md): deploying test branches to `dev-nais`
