@@ -1,13 +1,13 @@
 # sts-operator
 
-Installs the operator that registers OAuthClient resources with STS and writes
-application ConfigMaps across namespaces. Includes the
-[sts-operator-crds chart](../sts-operator-crds/README.md) as a local dependency;
-the operator and CRD are managed in one Helm release.
+Helm chart for deploying `sts-operator`, which registers `OAuthClient` and
+`OAuthImpersonation` resources with STS and manages application ConfigMaps.
+Includes the [sts-operator-crds](../sts-operator-crds/README.md) chart as a
+local dependency so the operator and CRDs share one release.
 
 ## Install
 
-From the repository root, build the dependency and install the operator:
+From the repository root, build the local dependency and install:
 
 ```shell
 mise exec -- helm dependency build ./charts/sts-operator
@@ -20,116 +20,69 @@ mise exec -- helm upgrade --install sts-operator ./charts/sts-operator \
   --set image.tag=<operator-image-tag>
 ```
 
-Create `operator-network.yaml` with the cluster's actual API/DNS destinations
-before installing (see [Network access](#network-access)).
+The authserver must have a matching `environments[]` entry whose registrator
+references this cluster's issuer, `serviceAccount.name` in the release
+namespace, and this operator's HTTPS `/jwks` URL. `authToken.audience` must
+match that issuer's `expectedAudience` (default `nais`). See
+[Configuration](../../docs/configuration.md#client-authentication-modes) for the
+authserver side.
 
-The image must contain the `sts-operator` binary, not the authserver. The
-[operator workflow](../../.github/workflows/operator.yaml) publishes the image
-and chart together; chart-only changes reuse the latest operator image.
+## Key values
 
-Configure the authserver's shared issuer and matching environment:
-
-```yaml
-authorizationServer:
-  clientAuthIssuers:
-    cluster-dev:
-      issuer: https://your-kubernetes-token-issuer.example.com
-      alias: kubernetes
-      mode: workload
-  environments:
-    - name: dev-gcp
-      clientAuthIssuers: [cluster-dev]
-      registrator:
-        issuerRef: cluster-dev
-        subject: system:serviceaccount:nais-system:sts-operator
-        registratorJwksUri: https://sts-operator.example.com/jwks
-        signingAlg: ES256
-```
-
-The subject must match the release namespace and `serviceAccount.name`.
-`authToken.audience` must match the `expectedAudience` of the authserver's
-client authentication issuer for this cluster (default
-`nais`). The chart mounts a rotating, one-hour projected service account token
-for STS authentication. Kubernetes API access uses the separate, automatically
-mounted service account token.
-
-STS must be able to reach the public `/jwks` endpoint over HTTPS. The default
-ingress class follows the authserver chart's `internal-haproxy` convention;
-configure TLS through the ingress controller or `ingress.tls`.
-
-## Values
-
-See [values.yaml](values.yaml) for all defaults. Main settings:
+See [values.yaml](values.yaml) for all defaults.
 
 | Value | Purpose |
 |-------|---------|
-| `config.clusterName` | Cluster name; replace the example value. |
-| `config.stsBaseUrl` | STS issuer URL; replace the example value. |
-| `config.logLevel` | Operator log level. |
+| `config.clusterName` | Cluster name (required). |
+| `config.stsBaseUrl` | STS issuer URL (required). |
+| `config.logLevel` | Operator log level (default `info`). |
 | `config.maxConcurrentReconciles` | Concurrent reconciles (default `20`). |
-| `config.syncInterval` | Registration and ConfigMap refresh interval; positive Go duration (default `1m`). Sets `SYNC_INTERVAL`. |
-| `authToken.audience` | Audience for the STS bearer token. |
+| `config.syncInterval` | Periodic re-registration and ConfigMap refresh interval (default `1m`). |
+| `authToken.audience` | Projected STS bearer token audience (default `nais`). |
 | `authToken.expirationSeconds` | Projected token lifetime (default `3600`). |
-| `serviceAccount.create` | Create an account, or use an existing account when false. |
-| `serviceAccount.name` | Account used by the operator and RBAC binding. |
-| `ingress.enabled` | Expose `/jwks` through an Ingress. |
-| `podMonitor.enabled` | Create a PodMonitor when its API is available. |
-| `fqdnNetworkPolicy.enabled` | Allow STS egress when the GKE FQDNNetworkPolicy API is available. |
-| `networkPolicy.enabled` | Restrict operator egress and allow DNS/API access (default `true`). |
-| `networkPolicy.apiServerCidrs` | Cluster API endpoint CIDRs allowed on TCP `443`. |
-| `networkPolicy.dnsCidrs` | Additional DNS addresses allowed on UDP/TCP `53`. |
-| `networkPolicy.egress` | Additional standard Kubernetes NetworkPolicy egress rules. |
+| `serviceAccount.create` / `name` | ServiceAccount used by the operator and RBAC binding. |
+| `ingress.enabled` / `host` | Exposes `/jwks` over HTTPS (default class `internal-haproxy`). |
+| `podMonitor.enabled` | Creates a Prometheus `PodMonitor` when the CRD exists. |
+| `fqdnNetworkPolicy.enabled` | Allows TCP 443 egress to `config.stsBaseUrl` via GKE `FQDNNetworkPolicy`. |
+| `networkPolicy.enabled` | Restricts egress and allows DNS/API access (default `true`). |
+| `networkPolicy.apiServerCidrs` | Kubernetes API server CIDRs allowed on TCP 443. |
+| `networkPolicy.dnsCidrs` | Additional DNS CIDRs allowed on UDP/TCP 53. |
+| `networkPolicy.egress` | Additional standard `NetworkPolicy` egress rules. |
 
-The deployment deliberately uses **one replica**, **Recreate** updates and no
-leader election. Signing keys are generated in memory on startup; multiple pods
-behind the JWKS Service could return the wrong public key. Updates briefly
-interrupt reconciliation and JWKS availability. Do not scale this deployment or
-run multiple operators for the same cluster.
+## Operational notes
 
-The chart grants cluster-wide access to OAuthClients, their status/finalizers,
-OAuthImpersonations and their status, ConfigMaps and events, matching the
-reconciler's kubebuilder RBAC markers.
-The operator labels its ConfigMaps `app.kubernetes.io/managed-by: sts-operator`
-and caches only ConfigMaps with that label. Don't remove the label: the operator
-would no longer see the ConfigMap and would fail to recreate it. It does not grant
-access to Secrets or token creation.
-
-[Feature.yaml](Feature.yaml) defines the Fasit values: cluster name, same-env
-STS URL, JWKS host (matching the authserver's `registratorJwksUri`), image tag,
-and API/DNS CIDRs.
+- **Single replica only:** The Deployment uses one replica, `Recreate` updates,
+  and no leader election because signing keys are generated in memory on
+  startup. Never scale past one replica or run two operators for the same
+  cluster.
+- **RBAC and ConfigMap labels:** The chart grants cluster-wide access to
+  `OAuthClient`, `OAuthImpersonation`, `ConfigMap`, and `Event` resources (no
+  Secrets or token creation). Managed ConfigMaps carry
+  `app.kubernetes.io/managed-by: sts-operator`; removing that label hides the
+  ConfigMap from the operator's cache and causes reconciliation collisions.
+- **Fasit:** [Feature.yaml](Feature.yaml) wires cluster name, STS URL, JWKS
+  host, image tag, and API/DNS CIDRs.
 
 ## Network access
 
-The egress NetworkPolicy allows DNS pods labeled `k8s-app: kube-dns` or
-`k8s-app: node-local-dns` in `kube-system` on UDP/TCP `53`. Supply DNS service/node-local IPs when pod selectors
-are insufficient, and the API endpoint CIDRs required by your cluster's network
-implementation (these may differ from Service IPs):
+The egress `NetworkPolicy` allows DNS pods labeled `k8s-app: kube-dns` or
+`k8s-app: node-local-dns` in `kube-system` on UDP/TCP 53. Supply your cluster's
+API server (and, if needed, DNS service/node-local) CIDRs:
 
 ```yaml
-# operator-network.yaml — replace these documentation addresses.
+# operator-network.yaml (replace with your cluster's CIDRs)
 networkPolicy:
   apiServerCidrs: [192.0.2.1/32]
   dnsCidrs: [192.0.2.53/32]
 ```
 
-**With the default empty `apiServerCidrs`, API access requires another policy to
-allow it.** The chart does not allow arbitrary destinations on TCP `443`.
-Use `networkPolicy.egress` for additional destinations or nonstandard API ports.
-
-The separate FQDN policy derives the STS hostname from `config.stsBaseUrl` and
-allows TCP `443` only, regardless of the URL's scheme or explicit port.
-If the GKE FQDNNetworkPolicy API is unavailable or disabled, provide an
-STS allowance through `networkPolicy.egress` or another policy, or disable
-`networkPolicy.enabled` for local development.
-
-Both policies select only operator pods. They are additive with other policies
-and do not restrict ingress to JWKS or metrics.
+With the default empty `apiServerCidrs`, API access relies on another policy.
+For clusters without GKE's `FQDNNetworkPolicy`, allow egress to STS via
+`networkPolicy.egress` (or set `networkPolicy.enabled: false` locally).
 
 ## CRD lifecycle
 
-The CRD comes from the local [sts-operator-crds dependency](../sts-operator-crds/README.md)
-and is updated on every operator chart upgrade. See that README for generation,
-retention and migration constraints.
-
-`helm rollback` reverts both the operator and the CRD schema. To revert only the
-operator, upgrade with the current chart and values and an older `image.tag`.
+CRDs come from the local [sts-operator-crds](../sts-operator-crds/README.md)
+dependency and update on every chart upgrade. Note that `helm rollback` reverts
+both the operator and the CRD schema; to roll back only the operator binary,
+upgrade with the current chart and an older `image.tag`.
