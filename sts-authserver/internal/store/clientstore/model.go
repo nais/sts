@@ -15,22 +15,17 @@ type clientSnapshot struct {
 
 // policy indexes a target's authorization policy for token requests.
 type policy struct {
-	clients    map[oauth.ClientID]oauth.Roles
-	namespaces map[string]struct{}
-	allowAll   bool
+	clients  map[oauth.ClientID]oauth.Roles
+	allowAll bool
 }
 
 func newPolicy(p oauth.AuthorizationPolicy) policy {
 	result := policy{
-		clients:    make(map[oauth.ClientID]oauth.Roles, len(p.Clients)),
-		namespaces: make(map[string]struct{}, len(p.AllowedNamespaces)),
-		allowAll:   p.AllowAll,
+		clients:  make(map[oauth.ClientID]oauth.Roles, len(p.Clients)),
+		allowAll: p.AllowAll,
 	}
 	for _, c := range p.Clients {
 		result.clients[c.ClientID] = c.Roles
-	}
-	for _, namespace := range p.AllowedNamespaces {
-		result.namespaces[namespace] = struct{}{}
 	}
 	return result
 }

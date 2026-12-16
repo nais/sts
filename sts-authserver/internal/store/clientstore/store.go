@@ -115,9 +115,6 @@ func (s *Store) AuthorizeTarget(_ context.Context, consumer *oauth.Client, targe
 	if roles, ok := p.clients[consumer.ID]; ok {
 		return slices.Clone(roles), nil
 	}
-	if _, ok := p.namespaces[consumer.Namespace]; ok {
-		return nil, nil
-	}
 	if p.allowAll {
 		return nil, nil
 	}

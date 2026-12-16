@@ -71,11 +71,6 @@ spec:
                     description: Namespaces groups rules by namespace.
                     items:
                       properties:
-                        allowAll:
-                          description: |-
-                            AllowAll allows every client in the namespace to get tokens. This rule adds no roles; to give
-                            a client roles, list that client under clients and set its roles.
-                          type: boolean
                         clients:
                           items:
                             properties:
@@ -109,12 +104,9 @@ spec:
                           pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                           type: string
                       required:
+                      - clients
                       - name
                       type: object
-                      x-kubernetes-validations:
-                      - message: at least one of the fields in [allowAll clients]
-                          must be set
-                        rule: has(self.allowAll)||has(self.clients)
                     type: array
                     x-kubernetes-list-map-keys:
                     - name

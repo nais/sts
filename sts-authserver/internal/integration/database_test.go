@@ -434,7 +434,6 @@ func testClientRegistrationStore(t *testing.T, pool *pgxpool.Pool) {
 			{name: "identical registration without policy"},
 			{name: "adds policy", want: 1, change: func() {
 				policy.Clients = []oauth.AuthorizedClient{{ClientID: consumer, Roles: oauth.Roles{"reader"}}}
-				policy.AllowedNamespaces = []string{"team-a"}
 				policy.AllowAll = true
 			}},
 			{name: "identical registration with policy"},
