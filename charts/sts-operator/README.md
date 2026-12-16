@@ -53,8 +53,8 @@ See [values.yaml](values.yaml) for all defaults.
 
 - **Single replica only:** The Deployment uses one replica, `Recreate` updates,
   and no leader election because signing keys are generated in memory on
-  startup. Never scale past one replica or run two operators for the same
-  cluster.
+  startup (see [Registrator JWKS](../../docs/architecture.md#registrator-jwks)).
+  Never scale past one replica or run two operators for the same cluster.
 - **RBAC and ConfigMap labels:** The chart grants cluster-wide access to
   `OAuthClient`, `OAuthImpersonation`, `ConfigMap`, and `Event` resources (no
   Secrets or token creation). Managed ConfigMaps carry

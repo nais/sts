@@ -57,7 +57,7 @@ and Secret wiring.
 | `clientAuthIssuers` | | Yes | Nonempty list of `clientAuthIssuers` names trusted for this environment. |
 | `registrator.issuerRef` | | Yes | Name of a `workload`-mode issuer in `clientAuthIssuers` trusted by this environment. |
 | `registrator.subject` | | Yes | Expected `sub` of the registrator's bearer token. |
-| `registrator.registratorJwksUri` | | Yes | JWKS URL used to verify software statements (HTTPS, or HTTP on localhost/loopback). |
+| `registrator.registratorJwksUri` | | Yes | JWKS URL used to verify software statements (HTTPS, or HTTP on localhost/loopback). See [Registrator JWKS](architecture.md#registrator-jwks). |
 | `registrator.signingAlg` | | Yes | Required statement signing algorithm (`RS/PS/ES256|384|512`, `ML-DSA-44|65|87`). |
 
 ## Client authentication modes

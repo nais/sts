@@ -31,7 +31,8 @@ A registrator can only register or delete clients in its own environment.
 
 `POST /v1/registration/client` accepts a signed JWT
 ([software statement](https://www.rfc-editor.org/rfc/rfc7591.html#section-2.3))
-whose `kid` matches a key published at `registratorJwksUri` and whose `alg`
+whose `kid` matches a key published at `registratorJwksUri` (see
+[Registrator JWKS](architecture.md#registrator-jwks)) and whose `alg`
 matches `registrator.signingAlg`.
 
 ### Claims

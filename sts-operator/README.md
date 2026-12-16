@@ -98,7 +98,8 @@ this).
 | `LOG_LEVEL` | Log level (default `info`). |
 
 The operator generates an in-memory signing key on startup, serves its public
-key at `/jwks`, and re-syncs clients and ConfigMaps every `SYNC_INTERVAL` (spec
+key at `/jwks` (see [Registrator JWKS](../docs/architecture.md#registrator-jwks)),
+and re-syncs clients and ConfigMaps every `SYNC_INTERVAL` (spec
 changes trigger an immediate sync).
 
 ## Development

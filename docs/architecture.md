@@ -102,13 +102,27 @@ sequenceDiagram
   participant S as STS
   participant D as PostgreSQL
   R->>S: POST /v1/registration/client (Bearer token + signed statement)
-  S->>S: Authenticate registrator & verify statement signature
+  S->>S: Authenticate registrator bearer token
+  S->>R: GET /jwks (cached, via registratorJwksUri)
+  R-->>S: Public signing key
+  S->>S: Verify software statement signature
   S->>D: Upsert client and replace policies in one transaction
   D-->>S: Committed
   S-->>R: client_id, software_statement, changed
 ```
 
 See [Client registration](registration.md) for the full API contract.
+
+### Registrator JWKS
+
+When `sts-operator` starts, it generates an in-memory signing key pair and
+publishes the public key at `/jwks`. On each registration, the operator signs
+the software statement with its private key, and `sts-authserver` verifies that
+signature against the public key fetched from the environment's configured
+`registratorJwksUri` (in addition to validating the operator's bearer token).
+Because the signing key is process-local, `sts-operator` runs as a single
+replica with `Recreate` updates so `/jwks` always matches the pod signing
+statements.
 
 ## Token issuance
 
