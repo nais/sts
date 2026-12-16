@@ -1,102 +1,21 @@
 # Client usage
 
+STS only supports [RFC 8693 Token Exchange](https://datatracker.ietf.org/doc/html/rfc8693)
+(`urn:ietf:params:oauth:grant-type:token-exchange`). A registered client
+authenticates with its workload identity token, supplies a subject token, and
+receives a short-lived access token scoped to one target audience.
+
 ## Endpoints
 
-| Method | Path                                      | Description                                                       |
-|--------|-------------------------------------------|-------------------------------------------------------------------|
-| `GET`  | `/.well-known/oauth-authorization-server` | Advertises the token endpoint, supported grants, and JWKS URI.    |
-| `GET`  | `/jwks`                                   | Serves STS signing public keys.                                   |
-| `POST` | `/token`                                  | Accepts form-encoded requests for an access token for one target. |
-
-STS supports only token exchange. The discovery document advertises:
-
-```json
-{
-  "grant_types_supported": [
-    "urn:ietf:params:oauth:grant-type:token-exchange"
-  ]
-}
-```
-
-STS accepts subject tokens from two kinds of issuers:
-
-- Internal issuers: the Kubernetes issuers that STS trusts for client authentication.
-- External issuers: issuers configured in `authorizationServer.externalIssuers`.
-
-## Authentication
-
-Token exchange requires a projected Kubernetes service account token as `client_assertion`.
-STS uses its issuer, namespace, and service account name to find the registered client.
-
-Nais `Application` and `NaisJob` workloads get a token automatically at `NAIS_SERVICE_ACCOUNT_TOKEN_PATH`.
-For raw Kubernetes workloads, mount a projected token:
-
-```yaml
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: my-workload
-  namespace: namespace1
----
-apiVersion: v1
-kind: Pod
-metadata:
-  name: my-workload
-  namespace: namespace1
-spec:
-  serviceAccountName: my-workload
-  containers:
-    - name: my-workload
-      image: my-image
-      volumeMounts:
-        - name: nais-token
-          mountPath: /var/run/secrets/nais.io
-          readOnly: true
-  volumes:
-    - name: nais-token
-      projected:
-        sources:
-          - serviceAccountToken:
-              path: token
-              audience: nais
-              expirationSeconds: 600
-```
-
-- `audience` must match the cluster issuer's `clientAuthIssuers.<name>.expectedAudience` (default `nais`).
-- Keep `expirationSeconds` within that issuer's `maxTokenLifetime` (default `1h`).
-
-For reference, a decoded projected service account token can contain:
-
-```json
-{
-  "iss": "https://issuer.example.com/env1",
-  "sub": "system:serviceaccount:namespace1:my-workload",
-  "aud": ["nais"],
-  "iat": 1790000000,
-  "exp": 1790000600,
-  "kubernetes.io": {
-    "namespace": "namespace1",
-    "serviceaccount": { "name": "my-workload" }
-  }
-}
-```
-
-The timestamps are illustrative; Kubernetes sets them when it issues the token.
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/.well-known/oauth-authorization-server` | OAuth discovery metadata (token endpoint, grants, JWKS URI). |
+| `GET` | `/jwks` | Public keys for verifying STS-signed tokens. |
+| `POST` | `/token` | Form-encoded token exchange endpoint. |
 
 ## Token exchange
 
-Send a subject JWT from an accepted issuer, or an STS access token from a previous token exchange.
-Send exactly one target client ID in `audience`.
-The target's authorization policy must allow the requesting client; it supplies the roles in the issued token.
-
-STS verifies the subject token's signature, issuer, subject, and timestamps.
-To get a token without user context, send the client's own service account token as both `client_assertion` and `subject_token`.
-When the subject token is from STS, its `aud` must contain the requesting client ID.
-
 ### Request
-
-In this example, `subject_token` is a signed JWT from the accepted issuer `https://identity.example.com`.
-Its decoded claims appear beside the issued token below.
 
 ```http
 POST /token HTTP/1.1
@@ -111,17 +30,18 @@ subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt&
 requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
 ```
 
-The body has line breaks for readability. Send the encoded parameters on one line.
+*(Line breaks are for readability; send all form parameters on one line.)*
 
-| Field                   | Description                                                                  | Example value                                            |
-|-------------------------|------------------------------------------------------------------------------|----------------------------------------------------------|
-| `grant_type`            | Token exchange grant.                                                        | `urn:ietf:params:oauth:grant-type:token-exchange`        |
-| `client_assertion_type` | JWT bearer assertion type.                                                   | `urn:ietf:params:oauth:client-assertion-type:jwt-bearer` |
-| `client_assertion`      | The projected service account token.                                         | `<projected-service-account-token>`                      |
-| `audience`              | One target client ID whose policy lists the requesting client as a consumer. | `env1:namespace1:target`                                 |
-| `subject_token`         | JWT to exchange from an accepted issuer, or a previous STS token exchange.   | `<subject-JWT>`                                          |
-| `subject_token_type`    | Type of the incoming subject token.                                          | `urn:ietf:params:oauth:token-type:jwt`                   |
-| `requested_token_type`  | Type of the requested token.                                                 | `urn:ietf:params:oauth:token-type:access_token`          |
+| Parameter | Description |
+|-----------|-------------|
+| `grant_type` | `urn:ietf:params:oauth:grant-type:token-exchange` |
+| `client_assertion_type` | `urn:ietf:params:oauth:client-assertion-type:jwt-bearer` |
+| `client_assertion` | Caller's projected Kubernetes service account token (or an impersonation-mode assertion). |
+| `audience` | Single target client ID whose authorization policy allows the caller (e.g. `env1:namespace1:target`). |
+| `subject_token` | JWT to exchange — from a trusted Kubernetes issuer, a configured `externalIssuers` entry, or a prior STS exchange. |
+| `subject_token_type` | `urn:ietf:params:oauth:token-type:jwt` |
+| `requested_token_type` | `urn:ietf:params:oauth:token-type:access_token` |
+| `client_id` | Required only in `impersonation` mode (ignored in `workload` mode). |
 
 ### Response
 
@@ -134,10 +54,10 @@ The body has line breaks for readability. Send the encoded parameters on one lin
 }
 ```
 
-### Exchanged token
+### Issued token claims
 
-In this example, STS configures `identity` as the alias for `https://identity.example.com`.
-The decoded tokens compare as follows (timestamps and token IDs are illustrative):
+Assuming `https://identity.example.com` is configured under `externalIssuers`
+with alias `identity`, exchanging a subject token produces:
 
 <table>
 <thead><tr><th>Subject token</th><th>Exchanged token</th></tr></thead>
@@ -149,11 +69,7 @@ The decoded tokens compare as follows (timestamps and token IDs are illustrative
   "jti": "b23c5d67-8901-4efa-9bcd-2345678901bc",
   "iat": 1789999700,
   "nbf": 1789999700,
-  "exp": 1790000600,
-  "act": {
-    "sub": "external-actor",
-    "act": { "sub": "earlier-actor" }
-  }
+  "exp": 1790000600
 }</code></pre></td><td><pre><code>{
   "iss": "https://sts.example.com",
   "sub": "user-123",
@@ -167,123 +83,112 @@ The decoded tokens compare as follows (timestamps and token IDs are illustrative
   "urn:nais:roles": ["reader"],
   "urn:nais:idp": "https://identity.example.com",
   "urn:nais:idp_alias": "identity",
-  "act": {
-    "sub": "external-actor",
-    "act": { "sub": "earlier-actor" }
-  },
   "urn:nais:call_chain": ["env1:namespace1:my-workload"]
 }</code></pre></td></tr></tbody>
 </table>
 
-STS starts with the subject token's claims, then sets these values in the exchanged token:
+STS copies claims from the subject token (such as `sub` and custom claims like
+`department`) and sets or overrides:
 
-| Claim                 | Value in exchanged token                                  | Changes compared to subject token claim                          |
-|-----------------------|-----------------------------------------------------------|------------------------------------------------------------------|
-| `iss`                 | STS issuer.                                               | Replaces the subject token's issuer.                             |
-| `aud`                 | Target client ID from the request's `audience`.           | Replaces the subject token's audience.                           |
-| `client_id`           | Requesting client ID.                                     | Added, or replaces an existing value.                            |
-| `jti`                 | New token ID.                                             | Added, or replaces an existing value.                            |
-| `iat`, `nbf`, `exp`   | New validity times.                                       | Added, or replace existing values.                               |
-| `urn:nais:roles`      | Roles from the target's policy for the requesting client. | Added, or replaces an existing value.                            |
-| `urn:nais:idp`        | Issuer URL of the first subject token exchanged.          | Added on the first exchange; retained on later STS exchanges.    |
-| `urn:nais:idp_alias`  | Short, stable alias for that issuer.                      | Added on the first exchange; retained on later STS exchanges.    |
-| `urn:nais:call_chain` | Client IDs in exchange order, oldest first.               | Added; appends the requesting client ID to a prior STS call chain. |
-| `urn:nais:impersonator` | Impersonating person, as `{"issuer", "subject"}`. | Added on an impersonation exchange; retained on later STS exchanges. Otherwise removed. |
+| Claim | Value |
+|-------|-------|
+| `iss` | STS issuer URL. |
+| `aud` | Requested target client ID. |
+| `client_id` | Authenticated requesting client ID. |
+| `jti`, `iat`, `nbf`, `exp` | Fresh token ID and validity timestamps. |
+| `urn:nais:roles` | Roles granted by the target's policy for this caller (omitted if none). |
+| `urn:nais:idp`, `urn:nais:idp_alias` | Original subject-token issuer URL and its configured alias; preserved across chained STS exchanges. |
+| `urn:nais:call_chain` | Client IDs that performed each exchange, oldest first. External `urn:nais:call_chain` values are ignored. |
+| `urn:nais:impersonator` | `{"issuer", "subject"}` when an exchange started in impersonation mode; preserved on chained exchanges, stripped otherwise. |
 
-The `sub` claim and other claims, such as `department` and `act` in the example, keep their values.
-Workloads can use `urn:nais:idp_alias` to distinguish original issuers without depending on their exact URLs.
-`urn:nais:call_chain` lists the client IDs that performed each exchange, oldest first.
-STS preserves the chain from STS-issued subject tokens as history, not as authorization policy input. It ignores any `urn:nais:call_chain` in external subject tokens. A malformed chain in an STS-issued subject token starts a new chain.
-`urn:nais:impersonator` records the person who authenticated in impersonation mode and acted as the requesting client.
-Impersonation is only allowed with subject tokens not issued by STS, so it always starts a chain and `urn:nais:call_chain[0]` is the impersonated client.
-An impersonation request with an STS-issued subject token fails with `invalid_request` and `subject token is invalid`.
-Later STS exchanges keep the impersonator as history.
-STS removes the claim from subject tokens it did not issue and drops malformed values.
-STS does not add or extend `act`; [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693.html#section-4.1) reserves it for delegation with an `actor_token`, which STS does not support.
+STS does not modify `act` (reserved in RFC 8693 for `actor_token` delegation).
 
-### Trusting exchanged tokens
+## Validating tokens at the target
 
-Only `client_id` and `urn:nais:call_chain` identify the clients that requested tokens.
-STS authenticated each of these clients and checked the target's authorization policy for it.
-Use them to authorize the caller.
+A target service receiving an STS token should verify the signature against
+`jwks_uri` (from discovery) and check `iss`, `exp`, and `aud` (matching its own
+client ID):
 
-The `sub` claim, `urn:nais:idp`, `urn:nais:idp_alias`, and other claims copied from the subject token describe the subject token.
-STS verifies that a trusted issuer signed that token, but not that the token belongs to the requesting client.
-Do not use these claims to identify or authorize the caller.
+- **Workload authorization:** Matching `aud` already confirms that STS
+  authenticated the caller and checked your authorization policy. Use
+  `urn:nais:roles` for fine-grained permissions. If you also need to know
+  *which* workload called you or inspect the request path, use `client_id` and
+  `urn:nais:call_chain` — STS authenticated every client in that chain.
+- **Subject context (`sub`, `urn:nais:idp`, `urn:nais:idp_alias`, and other
+  copied claims):** Use these to identify the end-user or original subject being
+  acted on behalf of (for user-scoped data access, distinguishing the
+  originating IdP via `urn:nais:idp_alias`, or audit logging). Do not use them
+  to authorize the calling workload: STS verifies that a trusted issuer signed
+  the subject token, not that it originally belonged to the requesting client.
 
-`urn:nais:idp_alias` is the matching `clientAuthIssuers.<name>.alias`
-when the original subject token came from a configured client authentication issuer.
-`urn:nais:idp` then contains that issuer.
+## Common flows
+
+### Workload-to-workload (no user context)
+
+Pass the workload's own projected service account token as both
+`client_assertion` and `subject_token`. STS verifies that both tokens share the
+same `(iss, sub)` identity and sets `urn:nais:idp_alias` to the cluster issuer's
+alias (default `kubernetes`).
 
 ### Chained exchange
 
-Client `env1:namespace1:target` uses the exchanged token above as its `subject_token` to request a token for `env1:namespace1:next-target`.
-The requesting client is appended to the previous `urn:nais:call_chain` array:
+When `env1:namespace1:target` calls `env1:namespace1:next-target`, it submits
+the STS token it received as `subject_token` (its own client ID must appear in
+that token's `aud`). STS preserves `sub`, `urn:nais:idp`, `urn:nais:idp_alias`,
+and any `urn:nais:impersonator`, replaces `aud` and `urn:nais:roles` for the new
+target, and appends the caller to `urn:nais:call_chain`:
 
-<table>
-<thead><tr><th>Subject token</th><th>Exchanged token</th></tr></thead>
-<tbody><tr><td><pre><code>{
-  "iss": "https://sts.example.com",
-  "sub": "user-123",
-  "department": "finance",
-  "aud": ["env1:namespace1:target"],
-  "client_id": "env1:namespace1:my-workload",
-  "jti": "a12b4c56-7890-4def-8abc-1234567890ab",
-  "iat": 1790000000,
-  "nbf": 1790000000,
-  "exp": 1790000900,
-  "urn:nais:roles": ["reader"],
-  "urn:nais:idp": "https://identity.example.com",
-  "urn:nais:idp_alias": "identity",
-  "act": {
-    "sub": "external-actor",
-    "act": { "sub": "earlier-actor" }
-  },
-  "urn:nais:call_chain": ["env1:namespace1:my-workload"]
-}</code></pre></td><td><pre><code>{
-  "iss": "https://sts.example.com",
-  "sub": "user-123",
-  "department": "finance",
-  "aud": ["env1:namespace1:next-target"],
-  "client_id": "env1:namespace1:target",
-  "jti": "c34d6e78-9012-4fab-8cde-3456789012cd",
-  "iat": 1790000300,
-  "nbf": 1790000300,
-  "exp": 1790001200,
-  "urn:nais:roles": ["writer"],
-  "urn:nais:idp": "https://identity.example.com",
-  "urn:nais:idp_alias": "identity",
-  "act": {
-    "sub": "external-actor",
-    "act": { "sub": "earlier-actor" }
-  },
-  "urn:nais:call_chain": ["env1:namespace1:my-workload", "env1:namespace1:target"]
-}</code></pre></td></tr></tbody>
-</table>
+```json
+"client_id": "env1:namespace1:target",
+"aud": ["env1:namespace1:next-target"],
+"urn:nais:roles": ["writer"],
+"urn:nais:call_chain": ["env1:namespace1:my-workload", "env1:namespace1:target"]
+```
+
+`urn:nais:call_chain` is preserved for auditing and target-side checks; STS
+evaluates authorization policies only against the immediate `client_id`.
+
+### Impersonation
+
+When a principal authenticates with an `impersonation`-mode issuer, they pass
+`client_id` for the workload they are acting as. That workload's
+`OAuthImpersonation` (or `allowed_impersonators` policy) must list the
+principal's subject, and `subject_token` must not be an STS-issued token
+(impersonation can only start a call chain).
+
+The issued token includes `"urn:nais:impersonator": {"issuer": "...", "subject": "..."}`
+and places the impersonated workload at `urn:nais:call_chain[0]`.
+
+## Obtaining a workload identity token
+
+Nais `Application` and `NaisJob` workloads receive a projected service account
+token automatically at `NAIS_SERVICE_ACCOUNT_TOKEN_PATH`.
+
+For plain Kubernetes pods, mount a projected token whose `audience` matches the
+cluster issuer's `expectedAudience` (default `nais`) and whose
+`expirationSeconds` is within `maxTokenLifetime` (default `1h`):
+
+```yaml
+volumes:
+  - name: nais-token
+    projected:
+      sources:
+        - serviceAccountToken:
+            path: token
+            audience: nais
+            expirationSeconds: 600
+```
 
 ## Errors
 
-Error responses follow [RFC 6749, section 5.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2).
+Errors follow [RFC 6749, section 5.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2)
+with status `400` unless noted (`415` for non-form content types, `500` for
+internal errors; request bodies are capped at 64 KiB):
 
-```json
-{
-  "error": "invalid_client",
-  "error_description": "client assertion is invalid: token has expired"
-}
-```
-
-The description names problems in the caller's own input, such as an untrusted issuer or a wrong audience.
-It does not include internal details.
-STS logs the full cause.
-
-| `error`                  | Cause                                                                       |
-|--------------------------|-----------------------------------------------------------------------------|
-| `invalid_request`        | A request parameter, such as the subject token, is missing or invalid.      |
-| `unsupported_grant_type` | STS does not support the grant type.                                        |
-| `invalid_client`         | The client assertion is invalid, or the client is unknown.                  |
-| `invalid_target`         | The target is invalid, or the client is not authorized for it.              |
-| `server_error`           | An internal error occurred. The status is `500`.                            |
-
-Malformed requests use status `400`, except for an unsupported content type.
-A body that is not `application/x-www-form-urlencoded` returns `415`.
-An oversized body returns `400` with `invalid_request` and the description `invalid request body`.
+| `error` | Cause |
+|---------|-------|
+| `invalid_request` | Missing or invalid parameter (e.g. bad subject token, oversized body). |
+| `unsupported_grant_type` | Grant type is not token exchange. |
+| `invalid_client` | Invalid `client_assertion` or unknown client. |
+| `invalid_target` | Unknown target or caller not permitted by target's policy. |
+| `server_error` | Internal error (`500`). |
