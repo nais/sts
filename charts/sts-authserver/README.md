@@ -15,7 +15,7 @@ mise exec -- helm upgrade --install sts ./charts/sts-authserver \
   --values my-values.yaml
 ```
 
-The chart's `config` block maps directly to the authserver's `config.yaml` — see
+The chart's `config` block maps directly to the authserver's `config.yaml`. See
 [Configuration](../../docs/configuration.md) for all fields.
 
 ## Key values

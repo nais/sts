@@ -92,7 +92,7 @@ benchmark client as a Kubernetes Job.
 ## Reading the report
 
 - **Go timings** measure timed `/token` requests only (JWT verification, client
-  and policy lookups, signing) — setup and warm-up are excluded.
+  and policy lookups, signing); setup and warm-up are excluded.
 - **Prometheus metrics** (HTTP durations, token-step durations, SQL queries,
   pool gauges) are process-level context: local runs include setup/warm-up, and
   remote/cluster deltas include warm-up and any concurrent traffic. p95 values

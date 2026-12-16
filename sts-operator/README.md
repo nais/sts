@@ -126,7 +126,7 @@ CRDs and sample workloads, starts PostgreSQL and the mock issuer, and runs both
 - Set `K3D_API_PORT` before creating the cluster to change the default API port
   (`127.0.0.1:6553`) and update `sts-authserver/config.k3d.yaml` to match.
 - For IntelliJ, run `mise run dev:setup` first, then launch **STS Local** from
-  `.run/` (don't run `mise run dev` at the same time — they share ports).
+  `.run/` (don't run `mise run dev` at the same time; they share ports).
 - Locally, the operator runs `cmd/sts-operator-local` (using `TokenRequest` via
   kubeconfig); production uses `cmd/sts-operator`.
 

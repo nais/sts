@@ -6,7 +6,7 @@ of [charts/sts-operator](../sts-operator/README.md) with no configurable values.
 
 ## Install and upgrade
 
-Install and upgrade through the [operator chart](../sts-operator/README.md) — do
+Install and upgrade through the [operator chart](../sts-operator/README.md). Do
 not install this chart standalone alongside it, and install only one operator
 release per cluster.
 

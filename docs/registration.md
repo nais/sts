@@ -60,7 +60,7 @@ matches `registrator.signingAlg`.
 |-------|-------------|
 | `client.namespace`, `client.name` | Workload namespace and service account name. STS prefixes the registrator's environment to form the client ID (e.g. `env1:namespace1:my-workload`). |
 | `authorization_policy.allow_all` | When `true`, allows any registered client to request tokens for this target (without roles). |
-| `authorization_policy.clients[]` | Explicit consumer allowlist (`namespace`, `name`, optional `roles`). Consumers are environment-agnostic — STS expands each entry across all configured environments, even if the consumer isn't registered yet. |
+| `authorization_policy.clients[]` | Explicit consumer allowlist (`namespace`, `name`, optional `roles`). Consumers are environment-agnostic: STS expands each entry across all configured environments, even if the consumer isn't registered yet. |
 | `authorization_policy.allowed_impersonators` | Subjects permitted to impersonate this client via an `impersonation`-mode issuer trusted by the client's environment. |
 
 **Precedence and defaults:**

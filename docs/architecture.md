@@ -2,10 +2,10 @@
 
 Nais STS consists of two services backed by PostgreSQL:
 
-- **`sts-authserver`** — the OAuth 2.1 authorization server that verifies
+- **`sts-authserver`:** the OAuth 2.1 authorization server that verifies
   workload assertions and subject tokens, checks authorization policies, and
   signs short-lived access tokens.
-- **`sts-operator`** — the Kubernetes operator (acting as a **registrator**)
+- **`sts-operator`:** the Kubernetes operator (acting as a **registrator**)
   that watches `OAuthClient` and `OAuthImpersonation` resources, registers them
   with STS via signed software statements, and maintains application ConfigMaps.
 
@@ -162,7 +162,7 @@ Snapshots refresh on PostgreSQL notifications, listener reconnects, a 1-minute
 fallback timer, and cache misses that exist in PostgreSQL. Failed refreshes keep
 the previous snapshot active. Registration writes return immediately without
 waiting for replicas to refresh, so brief staleness on updates/deletes is
-expected — see [ADR 0001](adr/0001-cache-client-registrations-in-snapshots.md)
+expected. See [ADR 0001](adr/0001-cache-client-registrations-in-snapshots.md)
 for the rationale and limits.
 
 ## Signing keys

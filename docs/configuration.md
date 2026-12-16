@@ -7,7 +7,7 @@ the `DATABASE_URL` environment variable is set and nonempty, it overrides
 
 See [`sts-authserver/config.example.yaml`](../sts-authserver/config.example.yaml)
 for a complete local configuration. When deploying with Helm, the chart's
-`config` values map verbatim to these fields — see
+`config` values map verbatim to these fields. See
 [charts/sts-authserver](../charts/sts-authserver/README.md) for Helm database
 and Secret wiring.
 

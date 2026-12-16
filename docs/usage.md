@@ -38,7 +38,7 @@ requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
 | `client_assertion_type` | `urn:ietf:params:oauth:client-assertion-type:jwt-bearer` |
 | `client_assertion` | Caller's projected Kubernetes service account token (or an impersonation-mode assertion). |
 | `audience` | Single target client ID whose authorization policy allows the caller (e.g. `env1:namespace1:target`). |
-| `subject_token` | JWT to exchange — from a trusted Kubernetes issuer, a configured `externalIssuers` entry, or a prior STS exchange. |
+| `subject_token` | JWT to exchange, from a trusted Kubernetes issuer, a configured `externalIssuers` entry, or a prior STS exchange. |
 | `subject_token_type` | `urn:ietf:params:oauth:token-type:jwt` |
 | `requested_token_type` | `urn:ietf:params:oauth:token-type:access_token` |
 | `client_id` | Required only in `impersonation` mode (ignored in `workload` mode). |
@@ -113,7 +113,7 @@ client ID):
   authenticated the caller and checked your authorization policy. Use
   `urn:nais:roles` for fine-grained permissions. If you also need to know
   *which* workload called you or inspect the request path, use `client_id` and
-  `urn:nais:call_chain` — STS authenticated every client in that chain.
+  `urn:nais:call_chain` (STS authenticated every client in that chain).
 - **Subject context (`sub`, `urn:nais:idp`, `urn:nais:idp_alias`, and other
   copied claims):** Use these to identify the end-user or original subject being
   acted on behalf of (for user-scoped data access, distinguishing the

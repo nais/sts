@@ -9,9 +9,9 @@ PostgreSQL.
 
 `sts-authserver` contains two Go modules:
 
-- `sts-authserver` (`github.com/nais/sts`) — the server binary, OAuth handlers,
+- `sts-authserver` (`github.com/nais/sts`): the server binary, OAuth handlers,
   PostgreSQL store, snapshot cache, and local dev tools.
-- `sts-authserver/api` (`github.com/nais/sts/api`) — shared registration and
+- `sts-authserver/api` (`github.com/nais/sts/api`): shared registration and
   discovery types plus the registration client used by `sts-operator`.
 
 Because `api/` is a separate module linked via `replace`, root `go test ./...`
