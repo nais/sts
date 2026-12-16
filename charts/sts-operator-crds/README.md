@@ -1,8 +1,10 @@
 # sts-operator-crds
 
 Defines the `OAuthClient` (`oauthclients.nais.io`) and `OAuthImpersonation`
-(`oauthimpersonations.nais.io`) CRDs. Packaged as a local `file://` dependency
-of [charts/sts-operator](../sts-operator/README.md) with no configurable values.
+(`oauthimpersonations.nais.io`) CRDs (see the
+[operator README](../../sts-operator/README.md#custom-resources) for examples).
+Packaged as a local `file://` dependency of
+[charts/sts-operator](../sts-operator/README.md) with no configurable values.
 
 ## Install and upgrade
 

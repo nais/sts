@@ -1,7 +1,8 @@
 # sts-authserver
 
-Helm chart for deploying the Nais STS authorization server, with an optional
-CloudNativePG database via the [`nais-postgresql`](https://github.com/nais/helm-charts/tree/main/charts/nais-postgresql)
+Helm chart for deploying [`sts-authserver`](../../sts-authserver/README.md)
+(the Nais STS authorization server), with an optional CloudNativePG database via
+the [`nais-postgresql`](https://github.com/nais/helm-charts/tree/main/charts/nais-postgresql)
 subchart.
 
 ## Install

@@ -1,9 +1,10 @@
 # sts-operator
 
-Helm chart for deploying `sts-operator`, which registers `OAuthClient` and
-`OAuthImpersonation` resources with STS and manages application ConfigMaps.
-Includes the [sts-operator-crds](../sts-operator-crds/README.md) chart as a
-local dependency so the operator and CRDs share one release.
+Helm chart for deploying [`sts-operator`](../../sts-operator/README.md), which
+registers `OAuthClient` and `OAuthImpersonation` resources with STS and manages
+application ConfigMaps (see the operator README for CRD examples and status
+details). Includes the [sts-operator-crds](../sts-operator-crds/README.md) chart
+as a local dependency so the operator and CRDs share one release.
 
 ## Install
 
