@@ -1,8 +1,12 @@
 # sts-operator
 
-Kubernetes operator for STS OAuth2 client registrations. The custom resource is `OAuthClient` (`nais.io/v1`).
+Kubernetes operator that reconciles `OAuthClient` and `OAuthImpersonation`
+resources (`nais.io/v1`), registers them with STS via signed software
+statements, and maintains each client's application ConfigMap.
 
-## API
+## Custom resources
+
+### OAuthClient
 
 ```yaml
 apiVersion: nais.io/v1
@@ -20,18 +24,23 @@ spec:
             roles: [x, y]
 ```
 
-In this example, `workload-a` in `team-a` can get a token with `workload-b` as
-the audience, with roles `x` and `y`.
+This lets `workload-a` in `team-a` request tokens for `workload-b` with roles
+`x` and `y`.
 
-Set `authorizationPolicy.allowAll: true` to allow every registered client. If
-you omit the policy, no client can get a token for that audience. Each namespace
-entry needs at least one client under `clients`.
+- Set `authorizationPolicy.allowAll: true` to allow any registered client
+  (without roles; a matching `clients` entry still adds its roles).
+- Omit `authorizationPolicy` to deny all callers.
+- Each namespace entry requires at least one entry under `clients`.
+- `spec.configMapName` is required and immutable (DNS subdomain, 1–253 chars).
+  To rename it, delete and recreate the `OAuthClient`. The operator never adopts
+  an existing ConfigMap owned by another resource or missing its
+  `app.kubernetes.io/managed-by: sts-operator` label.
 
-- [API types](api/nais.io/v1/oauthclient_types.go)
-- [CRD manifest](config/crd/bases/nais.io_oauthclients.yaml)
-- [Example resources](config/examples/oauth-client-sample.yaml)
+See the [API types](api/nais.io/v1/),
+[CRD manifests](config/crd/bases/), and
+[example resources](config/examples/oauth-client-sample.yaml).
 
-### Impersonation
+### OAuthImpersonation
 
 ```yaml
 apiVersion: nais.io/v1
@@ -44,38 +53,34 @@ spec:
     - person@nais.io
 ```
 
-An `OAuthImpersonation` lets the listed subjects impersonate the `OAuthClient`
-with the same name and namespace. The OAuthClient reconciler adds the subjects
-to that client's registration and re-registers when the impersonation changes
-or is deleted. Each synchronization copies the client's `Ready` condition to
-the impersonation, so an impersonation without a matching client has no
-status. The operator sets the OAuthClient as owner, so deleting the client
-deletes its impersonation.
+An `OAuthImpersonation` grants the listed subjects permission to impersonate the
+`OAuthClient` with the same name and namespace. The operator registers the
+impersonators alongside the client, copies the client's `Ready` condition to the
+impersonation, and sets the `OAuthClient` as its owner so deleting the client
+cleans up its impersonation.
 
-After a successful registration, the OAuthClient's
-`status.impersonation.subjectCount` reports how many subjects may impersonate
-it; `kubectl get oauthclients -o wide` shows it in the `Impersonators` column.
-The field is unset when no impersonation is registered.
+`status.impersonation.subjectCount` on the `OAuthClient` (and the `Impersonators`
+wide column) reports how many subjects are currently registered.
 
-## Migration status
+## ConfigMaps and status
 
-The operator creates application configuration in the same namespace, in the
-ConfigMap named by the required `spec.configMapName`. The name must be a valid
-DNS subdomain (1–253 lowercase letters, digits, hyphens or dots, with each
-dot-separated part starting and ending with a letter or digit).
-The field is immutable. To change the name, delete and recreate the OAuthClient;
-Kubernetes garbage-collects the previous ConfigMap through its controller owner
-reference.
+For each `OAuthClient`, the operator writes a ConfigMap in the same namespace
+with:
 
-This is a breaking change for existing OAuthClient manifests: upgrade the CRD,
-then add `spec.configMapName: sts-<name>` to each existing resource before
-deploying the new operator to preserve the existing ConfigMap. Complete this
-migration before deleting any existing OAuthClient, so its finalizer can run.
-The operator does not overwrite a ConfigMap controlled by another resource or
-an existing ConfigMap without its managed-by label.
+- `STS_CLIENT_ID`
+- `STS_WELL_KNOWN_URL`
+- `STS_ISSUER`
+- `STS_JWKS_URI`
+- `STS_TOKEN_ENDPOINT`
 
-The operator uses the shared STS registration client at `/v1/registration/client` and includes ACL roles in its signed software statement.
-For local development, k3d supplies Kubernetes while both Go services run on your machine.
+Private signing keys never appear in application ConfigMaps. Resources use the
+finalizer `sts-operator.nais.io/finalizer` and emit metrics prefixed with
+`oauth_client_`.
+
+The `Ready` condition reflects the last reconciliation, not live STS
+availability. Always check that `status.conditions[].observedGeneration` matches
+`metadata.generation` (`kubectl wait --for=condition=Ready` does not check
+this).
 
 ## Configuration
 
@@ -84,121 +89,68 @@ For local development, k3d supplies Kubernetes while both Go services run on you
 | `CLUSTER_NAME` | Cluster name (required). |
 | `STS_BASE_URL` | STS base URL (required). |
 | `AUTH_TOKEN_PATH` | Bearer token file (default `/var/run/secrets/nais.io/sts/token`). |
-| `LOCAL_SERVICE_ACCOUNT` | Local debugging only: request bearer tokens for `namespace/name` through the current kubeconfig instead of reading a file. |
-| `MAX_CONCURRENT_RECONCILES` | Maximum concurrent reconciles (default `20`). |
-| `SYNC_INTERVAL` | Registration and ConfigMap refresh interval as a positive Go duration, e.g. `30s` or `2m` (default `1m`). |
+| `LOCAL_SERVICE_ACCOUNT` | Local debugging only: request `namespace/name` tokens via kubeconfig instead of reading a file. |
+| `MAX_CONCURRENT_RECONCILES` | Max concurrent reconciles (default `20`). |
+| `SYNC_INTERVAL` | Periodic re-registration and ConfigMap refresh interval (default `1m`). |
 | `METRICS_ADDR` | Metrics bind address (default `:8181`). |
 | `PROBE_ADDR` | Health probe bind address (default `:8180`). |
 | `JWKS_ADDR` | Public signing-key bind address (default `:8182`). |
 | `LOG_LEVEL` | Log level (default `info`). |
 
-By default, STS authentication uses the bearer token read from `AUTH_TOKEN_PATH`.
-With `LOCAL_SERVICE_ACCOUNT` set, the registrator callback requests a fresh Kubernetes token for each registration or deletion, with audience `nais` and a one-hour lifetime.
-The registration client generates an in-memory signing key for software statements and exposes its public key at `/jwks`.
+The operator generates an in-memory signing key on startup, serves its public
+key at `/jwks` (see [Registrator JWKS](../docs/architecture.md#registrator-jwks)),
+and re-syncs clients and ConfigMaps every `SYNC_INTERVAL` (spec
+changes trigger an immediate sync).
 
-The operator re-registers clients with STS and refreshes application ConfigMaps
-every `SYNC_INTERVAL`, even when the spec is unchanged. Spec changes trigger an
-immediate sync.
+## Development
 
-### Status and readiness
+### Code generation
 
-The `Ready` condition reports the outcome of the last reconciliation, not
-continuous STS availability. Check that its `observedGeneration` matches
-`metadata.generation` before treating it as confirmation of the current spec;
-`kubectl wait --for=condition=Ready` does not check this.
+Edit API types under `api/nais.io/v1/` and run:
 
-### Application ConfigMap keys
+```shell
+mise run sts-operator:generate
+```
 
-- `STS_CLIENT_ID`
-- `STS_WELL_KNOWN_URL`
-- `STS_ISSUER`
-- `STS_JWKS_URI`
-- `STS_TOKEN_ENDPOINT`
+This regenerates deepcopy methods, CRDs under `config/crd/bases/`, and the
+packaged CRD templates in `charts/sts-operator-crds/templates/`. Never edit
+generated CRD YAML by hand.
 
-Private signing keys must never appear in application ConfigMaps.
-OAuthClient resources use finalizer `sts-operator.nais.io/finalizer`.
-Metrics use the `oauth_client_` prefix.
+### Local debugging with k3d
+
+From the repository root, `mise run dev` sets up a local k3d cluster, installs
+CRDs and sample workloads, starts PostgreSQL and the mock issuer, and runs both
+`sts-authserver` and `sts-operator` on your host.
+
+- Kubeconfig and CA are written to `sts-operator/.local/` without touching your
+  default kubectl context.
+- Set `K3D_API_PORT` before creating the cluster to change the default API port
+  (`127.0.0.1:6553`) and update `sts-authserver/config.k3d.yaml` to match.
+- For IntelliJ, run `mise run dev:setup` first, then launch **STS Local** from
+  `.run/` (don't run `mise run dev` at the same time; they share ports).
+- Locally, the operator runs `cmd/sts-operator-local` (using `TokenRequest` via
+  kubeconfig); production uses `cmd/sts-operator`.
+
+Inspect the sample resources:
+
+```shell
+kubectl --kubeconfig=sts-operator/.local/kubeconfig -n sts-demo get oauthclients,oauthimpersonations,configmaps
+```
+
+Tear down the k3d cluster when done:
+
+```shell
+mise run dev:k3d:down
+```
 
 ## Deployment
 
-Install the [sts-operator Helm chart](../charts/sts-operator/README.md), which
-includes the [CRD chart](../charts/sts-operator-crds/README.md) as a local
-dependency, cluster-wide RBAC and a public JWKS endpoint.
-
-On pushes to `main`, `.github/workflows/operator.yaml` builds and signs changed
-operator images, publishes the chart, then deploys to `ci-nais` (waiting for
-completion) and `dev-nais`. Chart-only changes reuse the latest operator image.
-Changes to `sts-authserver/api` also rebuild the operator because it uses that
-module locally.
-
-Image, chart, change-detection and deployment workflows are shared with the
-authserver. Publishing uses the existing `gh-sts` Google service account.
-Operator image releases use the `sts-operator-` tag prefix and do not replace
-the repository's latest authserver release. The prefix is stripped when setting
-the chart's image tag. CI versions the operator chart and its CRD dependency
-together.
-
-The operator Dockerfile uses the repository root as its build context:
+Install via the [sts-operator Helm chart](../charts/sts-operator/README.md).
+The Dockerfile builds from the repository root so it can include the sibling
+`sts-authserver/api` module:
 
 ```shell
 docker build -f sts-operator/Dockerfile .
 ```
 
-It needs the root context because `go.mod` replaces `github.com/nais/sts/api`
-with `../sts-authserver/api`. The root `.dockerignore` keeps local files, `.git`
-and charts out of that context.
-
-## Development
-
-Use [mise](https://mise.jdx.dev/) for the configured tools and generation tasks:
-
-```shell
-mise run generate
-```
-
-Generation runs in order: API deepcopy methods, CRD manifests, then
-`generate:chart-crds`, which copies the generated manifests into
-`charts/sts-operator-crds/templates/`, adds Helm's retention annotation, and
-rebuilds the operator chart's local dependency bundle.
-Change API types in `api/nais.io/v1/oauthclient_types.go`; do not edit generated
-CRDs or the chart copy by hand.
-
-The API is a separate Go module under `api/`, referenced locally by the operator's `go.mod`.
-
-### Local debugging with k3d
-
-Both Go services run on your machine; k3d provides only Kubernetes.
-Start Docker, then run both services in the terminal from the repository root:
-
-```shell
-mise run dev
-```
-
-`dev` first runs `dev:setup`, which is safe to repeat, and then starts both services.
-
-`dev:setup` runs the root `dev:k3d` task to create the cluster, install the CRD and create the registrator service account. It then applies the sample workloads and starts PostgreSQL and the mock subject issuer.
-It writes a dedicated kubeconfig and CA certificate to `sts-operator/.local/` without changing your default Kubernetes context.
-The API listens on `127.0.0.1:6553` and is the token issuer.
-Set `K3D_API_PORT` before cluster creation to change the port, and update `authorizationServer.clientAuthIssuers.cluster-local.issuer` in `config.k3d.yaml` to match.
-
-IntelliJ skips Mise, so run `mise run dev:setup` first, then open the repository root and run or debug `STS Local` from `.run/`.
-Use one or the other; both bind the same ports.
-
-The operator runs `cmd/sts-operator-local`, which requests service account tokens through the kubeconfig; production uses `cmd/sts-operator`.
-The authserver trusts the k3d CA through `additionalCAFile`.
-Endpoints:
-
-- Authserver: `http://localhost:8080`
-- Operator JWKS: `http://localhost:8182/jwks`
-
-Inspect the sample clients from `sts-operator/`:
-
-```shell
-kubectl --kubeconfig=.local/kubeconfig -n sts-demo get oauthclients,oauthimpersonations,configmaps
-```
-
-From the repository root, delete only the development cluster when finished:
-
-```shell
-mise run dev:k3d:down
-```
+For branch deployments to `dev-nais`, see [Branch deployments](../docs/deployment.md).
