@@ -1,7 +1,6 @@
 # nais-sts
 
-Nais Security Token Service (STS) is an OAuth 2.1 authorization server for
-Kubernetes workloads running on Nais.
+Nais Security Token Service (STS) is an OAuth 2.1 authorization server made primarily for use in Kubernetes environments.
 
 Instead of handing workloads static credentials or broad tokens, STS exchanges a
 workload's identity token or an incoming subject token for a short-lived access
