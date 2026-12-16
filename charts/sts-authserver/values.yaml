@@ -38,6 +38,10 @@ config:
           registratorJwksUri: https://sts-operator.environment.tenant.cloud.nais.io/jwks
           signingAlg: ES256
 
+# Name of a ConfigMap owned by another process with config overrides under the
+# `config.yaml` key. Mounted optionally at /etc/sts-overrides. Leave empty to disable.
+configOverridesConfigMap: ""
+
 image:
   repository: europe-north1-docker.pkg.dev/nais-io/nais/images/sts
   pullPolicy: IfNotPresent

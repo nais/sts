@@ -5,6 +5,24 @@
 the `DATABASE_URL` environment variable is set and nonempty, it overrides
 `databaseUrl` in the file.
 
+## Overrides
+
+If `CONFIG_OVERRIDES_FILE` is set, STS reads a second YAML file and applies its
+fields on top of the main config before validation. Only fields in the
+[`Overrides`](../sts-authserver/internal/sts/overrides.go) struct are allowed
+(same layout as the main config); any other field is rejected. Maps and lists
+replace the base value instead of merging.
+
+A missing or empty file means no overrides. Overrides are read at startup only,
+so restart pods after changing them.
+
+The Helm chart's `FQDNNetworkPolicy` is rendered from Helm values only. The
+process that writes the overrides should also create its own
+`FQDNNetworkPolicy` allowing egress to the hosts it adds. Policies selecting the
+same pods are additive. See the
+[chart README](../charts/sts-authserver/README.md#config-overrides) for the pod
+labels to select.
+
 See [`sts-authserver/config.example.yaml`](../sts-authserver/config.example.yaml)
 for a complete local configuration. When deploying with Helm, the chart's
 `config` values map verbatim to these fields. See
