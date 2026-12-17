@@ -8,8 +8,10 @@ encryptionKeyFile: encryption.key
 authorizationServer:
   issuer: http://localhost:8080
   externalIssuers:
-    name1: http://localhost:3004/subject1
-    name2: http://localhost:3004/subject2
+    name1:
+      issuer: http://localhost:3004/subject1
+    name2:
+      issuer: http://localhost:3004/subject2
   tokenExpiry: "1h"
   signingAlg: ES256 # ES256 (default) or ML-DSA-44
   clientAuthIssuers:

@@ -53,7 +53,7 @@ render_config | tee "$config_dir/default.json" | jq -e '
 ' >/dev/null
 
 render_config \
-  --set-json 'config.authorizationServer.externalIssuers={"identity":"https://identity.example.com"}' \
+  --set-json 'config.authorizationServer.externalIssuers={"identity":{"issuer":"https://identity.example.com"},"internal":{"issuer":"https://internal.example.local","discoveryUrl":"https://public.example.com/.well-known/openid-configuration"}}' \
   --set-json 'config.authorizationServer.clientAuthIssuers={
     "cluster-dev":{"issuer":"https://issuer.example.com/dev","alias":"kubernetes","mode":"workload","expectedAudience":"true","maxTokenLifetime":"5m","claimMappings":{"client":{"namespace":"kubernetes.io.namespace","name":"kubernetes.io.serviceaccount.name"}}},
     "cluster-prod":{"issuer":"https://issuer.example.com/prod","alias":"kubernetes","mode":"workload","claimMappings":{"client":{"namespace":"kubernetes.io.namespace","name":"kubernetes.io.serviceaccount.name"}}},
@@ -65,21 +65,21 @@ render_config \
   ]' | tee "$config_dir/custom.json" | jq -e '
     .authorizationServer as $auth |
     $auth.clientAuthIssuers["cluster-dev"].expectedAudience == "true" and
-    $auth.externalIssuers == {"identity":"https://identity.example.com"} and
+    $auth.externalIssuers == {"identity":{"issuer":"https://identity.example.com"},"internal":{"issuer":"https://internal.example.local","discoveryUrl":"https://public.example.com/.well-known/openid-configuration"}} and
     ($auth.environments | length) == 2 and
     $auth.environments[0].registrator.subject == "system:serviceaccount:custom:operator # literal"
   ' >/dev/null
 
 # Fasit passes the same key as a string, not a YAML map.
-fasit_issuers='config.authorizationServer.externalIssuers="{\"one\":\"https://identity.example.com/one\",\"two\":\"https://identity.example.com/two\"}"'
+fasit_issuers='config.authorizationServer.externalIssuers="{\"one\":{\"issuer\":\"https://identity.example.com/one\"},\"two\":{\"issuer\":\"https://identity.example.com/two\"}}"'
 render_config --set-json "$fasit_issuers" | tee "$config_dir/fasit.json" | jq -e '
   .authorizationServer.externalIssuers == {
-    "one": "https://identity.example.com/one",
-    "two": "https://identity.example.com/two"
+    "one": {"issuer": "https://identity.example.com/one"},
+    "two": {"issuer": "https://identity.example.com/two"}
   }
 ' >/dev/null
 
-for invalid in '"{"' '"[]"' '"null"' '"{\"identity\":42}"' '{"identity":42}'; do
+for invalid in '"{"' '"[]"' '"null"' '"{\"identity\":42}"' '{"identity":42}' '{"identity":"https://identity.example.com"}' '{"identity":{"discoveryUrl":"https://x.example"}}'; do
   if render_config --set-json "config.authorizationServer.externalIssuers=$invalid" >/dev/null 2>&1; then
     printf 'Expected validation failure for externalIssuers=%s\n' "$invalid" >&2
     exit 1
@@ -112,6 +112,13 @@ fqdn_policy --api-versions networking.gke.io/v1alpha3 --set-json "$fasit_issuers
       "to": [{"fqdns": ["kubernetes.default.svc", "sts-operator.environment.tenant.cloud.nais.io", "identity.example.com"]}],
       "ports": [{"protocol": "TCP", "port": 443}]
     }]
+  ' >/dev/null
+
+# discoveryUrl host replaces the issuer host.
+fqdn_policy --api-versions networking.gke.io/v1alpha3 \
+  --set config.authorizationServer.clientAuthIssuers.cluster-env1.discoveryUrl=https://k8s.example.com/.well-known/openid-configuration \
+  --set-json 'config.authorizationServer.externalIssuers={"internal":{"issuer":"https://internal.example.local","discoveryUrl":"https://public.example.com/.well-known/openid-configuration"}}' | jq -e '
+    .spec.egress[0].to == [{"fqdns": ["k8s.example.com", "sts-operator.environment.tenant.cloud.nais.io", "public.example.com"]}]
   ' >/dev/null
 
 for args in '' '--api-versions networking.gke.io/v1alpha3 --set fqdnNetworkPolicy.enabled=false'; do

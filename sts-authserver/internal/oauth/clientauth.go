@@ -23,11 +23,14 @@ func NewClientAuthTokenVerifier(ctx context.Context, httpClient *http.Client, is
 	}
 
 	for _, cfg := range issuers {
-		opts = append(opts, jwt.WithIssuer(
-			cfg.Issuer,
+		issuerOpts := []jwt.IssuerOption{
 			jwt.WithExpectedAudience(cfg.ExpectedAudience),
 			jwt.WithMaxTokenLifetime(cfg.MaxTokenLifetime),
-		))
+		}
+		if cfg.DiscoveryURL != "" {
+			issuerOpts = append(issuerOpts, jwt.WithDiscoveryURL(cfg.DiscoveryURL))
+		}
+		opts = append(opts, jwt.WithIssuer(cfg.Issuer, issuerOpts...))
 	}
 
 	return jwt.NewTokenVerifier(ctx, opts...)

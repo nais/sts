@@ -17,13 +17,16 @@ import (
 )
 
 func TestLoadFileUsesDefaults(t *testing.T) {
-	cfg, err := loadFile(writeConfig(t, testConfig+"  externalIssuers:\n    issuerName: https://subject.example\n"))
+	cfg, err := loadFile(writeConfig(t, testConfig+"  externalIssuers:\n    issuerName:\n      issuer: https://subject.example\n    internal:\n      issuer: https://internal.example\n      discoveryUrl: https://public.example/.well-known/openid-configuration\n"))
 	require.NoError(t, err)
 
 	assert.Equal(t, api.STSIssuer("https://sts.example"), cfg.AuthorizationServerConfig.Issuer)
 	assert.Equal(t, []string{"cluster-dev"}, slices.Collect(maps.Keys(cfg.AuthorizationServerConfig.ReferencedClientAuthIssuers())))
 	assert.Equal(t, "kubernetes", cfg.AuthorizationServerConfig.ClientAuthIssuers["cluster-dev"].Alias)
-	assert.Equal(t, oauth.IssuerAliases{"issuerName": "https://subject.example"}, cfg.AuthorizationServerConfig.ExternalIssuers)
+	assert.Equal(t, oauth.IssuerAliases{
+		"issuerName": {Issuer: "https://subject.example"},
+		"internal":   {Issuer: "https://internal.example", DiscoveryURL: "https://public.example/.well-known/openid-configuration"},
+	}, cfg.AuthorizationServerConfig.ExternalIssuers)
 	assert.Equal(t, ":8080", cfg.BindAddress)
 	assert.Equal(t, ":8081", cfg.InternalBindAddress)
 	assert.Equal(t, slog.LevelInfo, cfg.LogLevel)

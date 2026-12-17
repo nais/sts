@@ -34,7 +34,7 @@ func TestSts(t *testing.T) {
 	mldsaIssuer := startTestIssuer(t, jose.MLDSA44)
 
 	stsAddress := startSts(t, oauthServer, func(cfg *oauth.AuthorizationServerConfig) {
-		cfg.ExternalIssuers["mldsa"] = mldsaIssuer.issuer
+		cfg.ExternalIssuers["mldsa"] = oauth.ExternalIssuer{Issuer: mldsaIssuer.issuer}
 	}).Address
 
 	t.Run("discovery", func(t *testing.T) {

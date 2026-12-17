@@ -18,17 +18,11 @@ type issuerMetadata struct {
 }
 
 // The returned key set fetches keys in the background until ctx is cancelled.
-func discoverRemoteKeySet(ctx context.Context, issuer Issuer, client *http.Client) (oidc.KeySet, []string, error) {
-	base := strings.TrimSuffix(string(issuer), "/")
-	metadata, found, err := fetchIssuerMetadata(ctx, client, base+oidc.DiscoveryEndpoint)
-	if err == nil && !found {
-		metadata, found, err = fetchIssuerMetadata(ctx, client, base+oidc.AuthorizationServerMetadataEndpoint)
-	}
+// If discoveryURL is set, metadata is fetched from it instead of the issuer.
+func discoverRemoteKeySet(ctx context.Context, issuer Issuer, discoveryURL string, client *http.Client) (oidc.KeySet, []string, error) {
+	metadata, err := fetchIssuerMetadata(ctx, client, issuer, discoveryURL)
 	if err != nil {
 		return nil, nil, err
-	}
-	if !found {
-		return nil, nil, fmt.Errorf("no OIDC or OAuth metadata found for issuer %q", issuer)
 	}
 	if metadata.Issuer != issuer {
 		return nil, nil, fmt.Errorf("configured issuer does not match issuer in discovery document: got %q, want %q", metadata.Issuer, issuer)
@@ -47,10 +41,26 @@ func discoverRemoteKeySet(ctx context.Context, issuer Issuer, client *http.Clien
 	return NewRemoteKeySet(ctx, client, metadata.JWKSURI, DefaultRefresh), algorithms, nil
 }
 
-func fetchIssuerMetadata(ctx context.Context, client *http.Client, endpoint string) (issuerMetadata, bool, error) {
+// fetchIssuerMetadata fetches metadata from discoveryURL if set. Otherwise it
+// tries the issuer's OIDC discovery endpoint, then its OAuth metadata endpoint.
+func fetchIssuerMetadata(ctx context.Context, client *http.Client, issuer Issuer, discoveryURL string) (issuerMetadata, error) {
 	var metadata issuerMetadata
-	found, err := getJSON(ctx, client, endpoint, &metadata)
-	return metadata, found, err
+	if discoveryURL != "" {
+		found, err := getJSON(ctx, client, discoveryURL, &metadata)
+		if err == nil && !found {
+			err = fmt.Errorf("no metadata found at %q for issuer %q", discoveryURL, issuer)
+		}
+		return metadata, err
+	}
+
+	base := strings.TrimSuffix(string(issuer), "/")
+	for _, path := range []string{oidc.DiscoveryEndpoint, oidc.AuthorizationServerMetadataEndpoint} {
+		found, err := getJSON(ctx, client, base+path, &metadata)
+		if err != nil || found {
+			return metadata, err
+		}
+	}
+	return metadata, fmt.Errorf("no OIDC or OAuth metadata found for issuer %q", issuer)
 }
 
 // getJSON decodes the JSON response from endpoint into v.

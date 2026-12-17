@@ -45,9 +45,11 @@ func TestAuthorizationServerConfigValidateExternalIssuers(t *testing.T) {
 		wantErr bool
 	}{
 		"none":               {},
-		"alias nais":         {issuers: IssuerAliases{"nais": "https://subject.example"}},
-		"client auth alias":  {issuers: IssuerAliases{"kubernetes": "https://subject.example"}, wantErr: true},
-		"client auth issuer": {issuers: IssuerAliases{"subject": "https://client.example"}, wantErr: true},
+		"alias nais":         {issuers: IssuerAliases{"nais": {Issuer: "https://subject.example"}}},
+		"client auth alias":  {issuers: IssuerAliases{"kubernetes": {Issuer: "https://subject.example"}}, wantErr: true},
+		"client auth issuer": {issuers: IssuerAliases{"subject": {Issuer: "https://client.example"}}, wantErr: true},
+		"discovery url":      {issuers: IssuerAliases{"internal": {Issuer: "https://internal.example", DiscoveryURL: "https://public.example/.well-known/openid-configuration"}}},
+		"insecure discovery": {issuers: IssuerAliases{"internal": {Issuer: "https://internal.example", DiscoveryURL: "http://public.example"}}, wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := validAuthorizationServerConfig()
@@ -63,7 +65,7 @@ func TestAuthorizationServerConfigValidateExternalIssuers(t *testing.T) {
 
 func TestGetIssuerAlias(t *testing.T) {
 	cfg := validAuthorizationServerConfig()
-	cfg.ExternalIssuers = IssuerAliases{"identity": "https://subject.example"}
+	cfg.ExternalIssuers = IssuerAliases{"identity": {Issuer: "https://subject.example"}}
 	for _, tt := range []struct {
 		issuer jwt.Issuer
 		alias  string

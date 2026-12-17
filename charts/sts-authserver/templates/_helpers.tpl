@@ -56,12 +56,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   {{- $issuers = default "{}" $issuers | mustFromJson -}}
 {{- end -}}
 {{- if not (kindIs "map" $issuers) -}}
-  {{- fail "config.authorizationServer.externalIssuers must be a map or JSON object mapping aliases to issuer URLs" -}}
+  {{- fail "config.authorizationServer.externalIssuers must be a map or JSON object mapping aliases to {issuer, discoveryUrl} objects" -}}
 {{- end -}}
-{{- range $alias, $url := $issuers -}}
-  {{- if not (kindIs "string" $url) -}}
-    {{- fail (printf "config.authorizationServer.externalIssuers: issuer URL for alias %q must be a string" $alias) -}}
+{{- range $alias, $issuer := $issuers -}}
+  {{- if not (and (kindIs "map" $issuer) (kindIs "string" $issuer.issuer)) -}}
+    {{- fail (printf "config.authorizationServer.externalIssuers: alias %q must be an object with issuer and optional discoveryUrl" $alias) -}}
   {{- end -}}
 {{- end -}}
 {{- mustToJson $issuers -}}
+{{- end -}}
+
+{{/* Host used to fetch issuer metadata: discoveryUrl if set, otherwise issuer. */}}
+{{- define "sts.discoveryHost" -}}
+{{- (urlParse (default .issuer .discoveryUrl)).hostname -}}
 {{- end -}}

@@ -9,7 +9,9 @@ config:
   logFormat: json
   authorizationServer:
     issuer: https://sts.environment.tenant.cloud.nais.io
-    # Set an alias-to-URL map in Helm or a JSON object string in Fasit.
+    # Map of alias to {issuer, discoveryUrl} in Helm, or a JSON object string in
+    # Fasit. discoveryUrl is optional; set it when the issuer host is
+    # unreachable but its metadata is published elsewhere.
     # Leave unset to trust no external issuers.
     externalIssuers: null
     tokenExpiry: "1h"

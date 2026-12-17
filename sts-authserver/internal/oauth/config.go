@@ -39,10 +39,38 @@ func DefaultAuthorizationServerConfig() AuthorizationServerConfig {
 	return cfg
 }
 
-type IssuerAliases map[string]jwt.Issuer
+type IssuerAliases map[string]ExternalIssuer
 
-func (s IssuerAliases) Issuers() []jwt.Issuer {
+func (s IssuerAliases) Issuers() []ExternalIssuer {
 	return slices.Collect(maps.Values(s))
+}
+
+// ExternalIssuer is a trusted subject token issuer.
+type ExternalIssuer struct {
+	Issuer jwt.Issuer `yaml:"issuer"`
+	// DiscoveryURL overrides where issuer metadata is fetched from, for issuers
+	// whose host is unreachable but whose metadata is published elsewhere.
+	DiscoveryURL string `yaml:"discoveryUrl"`
+}
+
+// IssuerOptions returns jwt options for this issuer.
+func (e ExternalIssuer) IssuerOptions() []jwt.IssuerOption {
+	if e.DiscoveryURL == "" {
+		return nil
+	}
+	return []jwt.IssuerOption{jwt.WithDiscoveryURL(e.DiscoveryURL)}
+}
+
+func (e ExternalIssuer) Validate() error {
+	if e.Issuer == "" {
+		return fmt.Errorf("issuer must not be empty")
+	}
+	if e.DiscoveryURL != "" {
+		if err := validateSecureURL(e.DiscoveryURL); err != nil {
+			return fmt.Errorf("discoveryUrl: %w", err)
+		}
+	}
+	return nil
 }
 
 func (c AuthorizationServerConfig) Validate() error {
@@ -86,9 +114,12 @@ func (c AuthorizationServerConfig) Validate() error {
 		registrators[identity] = env.Name
 	}
 	for alias, issuer := range c.ExternalIssuers {
+		if err := issuer.Validate(); err != nil {
+			return fmt.Errorf("external issuer %q: %w", alias, err)
+		}
 		for name, cfg := range c.ClientAuthIssuers {
-			if cfg.Alias == alias || cfg.Issuer == issuer {
-				return fmt.Errorf("subject token issuer %q overlaps client auth issuer %q", issuer, name)
+			if cfg.Alias == alias || cfg.Issuer == issuer.Issuer {
+				return fmt.Errorf("subject token issuer %q overlaps client auth issuer %q", issuer.Issuer, name)
 			}
 		}
 	}
@@ -115,6 +146,7 @@ const (
 
 type ClientAuthConfig struct {
 	Issuer           jwt.Issuer     `yaml:"issuer"`
+	DiscoveryURL     string         `yaml:"discoveryUrl"`
 	Alias            string         `yaml:"alias"`
 	Mode             ClientAuthMode `yaml:"mode"`
 	ClaimMappings    ClaimMappings  `yaml:"claimMappings"`
@@ -147,6 +179,11 @@ func (c ClientAuthConfig) Validate() error {
 	}
 	if err := validateSecureURL(string(c.Issuer)); err != nil {
 		return fmt.Errorf("client auth issuer: %w", err)
+	}
+	if c.DiscoveryURL != "" {
+		if err := validateSecureURL(c.DiscoveryURL); err != nil {
+			return fmt.Errorf("discoveryUrl: %w", err)
+		}
 	}
 	if c.MaxTokenLifetime <= 0 {
 		return fmt.Errorf("maximum token lifetime must be positive")
@@ -332,7 +369,7 @@ func (c AuthorizationServerConfig) GetIssuerAlias(issuer jwt.Issuer) (string, bo
 		return cfg.Alias, true
 	}
 	for name, iss := range c.ExternalIssuers {
-		if iss == issuer {
+		if iss.Issuer == issuer {
 			return name, true
 		}
 	}

@@ -18,6 +18,7 @@ type TokenVerifier struct {
 
 type issuerConfig struct {
 	issuer           Issuer
+	discoveryURL     string
 	keyset           oidc.KeySet
 	requiredAlgs     []string
 	expectedAudience string
@@ -39,6 +40,15 @@ func WithKeySet(keySet oidc.KeySet, requiredAlgs ...string) IssuerOption {
 	return func(cfg *issuerConfig) {
 		cfg.keyset = keySet
 		cfg.requiredAlgs = requiredAlgs
+	}
+}
+
+// WithDiscoveryURL fetches issuer metadata from url instead of deriving it
+// from the issuer. Use when the issuer host is not reachable but its metadata is.
+// The metadata must still report the configured issuer.
+func WithDiscoveryURL(url string) IssuerOption {
+	return func(cfg *issuerConfig) {
+		cfg.discoveryURL = url
 	}
 }
 
@@ -85,7 +95,7 @@ func NewTokenVerifier(ctx context.Context, opts ...TokenVerifierOption) (*TokenV
 	for _, cfg := range t.issuers {
 		if cfg.keyset == nil {
 			var err error
-			cfg.keyset, cfg.requiredAlgs, err = discoverRemoteKeySet(ctx, cfg.issuer, t.httpClient)
+			cfg.keyset, cfg.requiredAlgs, err = discoverRemoteKeySet(ctx, cfg.issuer, cfg.discoveryURL, t.httpClient)
 			if err != nil {
 				return nil, fmt.Errorf("resolving key set for issuer %q: %w", cfg.issuer, err)
 			}
