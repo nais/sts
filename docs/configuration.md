@@ -143,7 +143,7 @@ authorizationServer:
       issuer: https://identity.example.com
     internal:
       issuer: https://identity.internal.example
-      discoveryUrl: https://identity.example.com/.well-known/openid-configuration
+      discoveryUrl: https://identity.example.com/internal/.well-known/openid-configuration
 ```
 
 Exchanged tokens record the original issuer and alias in `urn:nais:idp` and
