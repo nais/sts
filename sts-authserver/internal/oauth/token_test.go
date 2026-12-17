@@ -45,7 +45,7 @@ func TestCreateAccessTokenDropsUntrustedImpersonator(t *testing.T) {
 			server := &AuthorizationServer{
 				Issuer:          stsIssuer,
 				TokenExpiry:     time.Hour,
-				ExternalIssuers: IssuerAliases{"external": "https://external.example"},
+				ExternalIssuers: IssuerAliases{"external": {Issuer: "https://external.example"}},
 			}
 			claims, err := server.CreateAccessToken(&AuthorizationResult{
 				Target:             "audience",

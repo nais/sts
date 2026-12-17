@@ -9,7 +9,8 @@ encryptionKeyFile: encryption.key
 authorizationServer:
   issuer: http://localhost:8080
   externalIssuers:
-    name1: http://localhost:3004/subject1
+    name1:
+      issuer: http://localhost:3004/subject1
   clientAuthIssuers:
     cluster-local:
       issuer: https://127.0.0.1:6553

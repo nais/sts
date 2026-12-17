@@ -43,7 +43,7 @@ func NewAuthorizationServer(ctx context.Context, httpClient *http.Client, cfg Au
 	}
 
 	for _, issuer := range cfg.ExternalIssuers.Issuers() {
-		opts = append(opts, jwt.WithIssuer(issuer))
+		opts = append(opts, jwt.WithIssuer(issuer.Issuer, issuer.IssuerOptions()...))
 	}
 
 	tokenExchangeVerifier, err := jwt.NewTokenVerifier(ctx, opts...)
@@ -190,13 +190,15 @@ func logResolvedIssuers(ctx context.Context, cfg AuthorizationServerConfig) {
 			"alias", issuer.Alias,
 			"mode", issuer.Mode,
 			"issuer", issuer.Issuer,
+			"discovery_url", issuer.DiscoveryURL,
 		)
 	}
 	for _, alias := range slices.Sorted(maps.Keys(cfg.ExternalIssuers)) {
 		slog.InfoContext(ctx, "issuer resolved",
 			"kind", "external",
 			"alias", alias,
-			"issuer", cfg.ExternalIssuers[alias],
+			"issuer", cfg.ExternalIssuers[alias].Issuer,
+			"discovery_url", cfg.ExternalIssuers[alias].DiscoveryURL,
 		)
 	}
 }

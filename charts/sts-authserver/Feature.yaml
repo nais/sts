@@ -29,7 +29,7 @@ values:
       template: 'https://{{ subdomain . "sts" }}'
   config.authorizationServer.externalIssuers:
     displayName: External subject-token issuers
-    description: 'JSON object mapping aliases to issuer URLs, e.g. {"identity":"https://identity.example.com"}.'
+    description: 'JSON object mapping aliases to issuers, e.g. {"identity":{"issuer":"https://identity.example.com"}}. Optional "discoveryUrl" overrides the metadata URL.'
     config:
       type: string
   config.authorizationServer.clientAuthIssuers:

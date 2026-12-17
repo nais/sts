@@ -32,7 +32,7 @@ and Secret wiring.
 | `issuer` | | Yes | STS issuer URL (HTTPS, or HTTP on localhost/loopback). |
 | `tokenExpiry` | `15m` | | Positive duration for issued access tokens (`config.example.yaml` uses `1h`). |
 | `signingAlg` | `ES256` | | `ES256` or `ML-DSA-44` for newly rotated signing keys. |
-| `externalIssuers` | `{}` | | Map of `alias: issuerURL` for external subject-token issuers. Must not reuse any `clientAuthIssuers` URL or alias. |
+| `externalIssuers` | `{}` | | Map of `alias: {issuer, discoveryUrl}` for external subject-token issuers. `discoveryUrl` is optional. Must not reuse any `clientAuthIssuers` URL or alias. |
 | `clientAuthIssuers` | | Yes | Named issuer definitions referenced by environments (unique issuer URLs). |
 | `environments` | | Yes | At least one cluster environment. |
 
@@ -41,6 +41,7 @@ and Secret wiring.
 | Field | Default | Required | Notes |
 |-------|---------|----------|-------|
 | `issuer` | | Yes | Trusted assertion issuer URL (HTTPS, or HTTP on localhost/loopback). |
+| `discoveryUrl` | | | Full metadata URL to use when the issuer host is unreachable. See [Discovery URL override](#discovery-url-override). |
 | `alias` | | Yes | Alias written to `urn:nais:idp_alias` when tokens from this issuer are exchanged. |
 | `mode` | | Yes | `workload` or `impersonation`. |
 | `expectedAudience` | `nais` | | Sole accepted `aud` for client assertions, registration bearer tokens, and subject tokens from this issuer. |
@@ -138,12 +139,25 @@ STS accepts subject tokens from:
 ```yaml
 authorizationServer:
   externalIssuers:
-    identity: https://identity.example.com
+    identity:
+      issuer: https://identity.example.com
+    internal:
+      issuer: https://identity.internal.example
+      discoveryUrl: https://identity.example.com/internal/.well-known/openid-configuration
 ```
 
 Exchanged tokens record the original issuer and alias in `urn:nais:idp` and
 `urn:nais:idp_alias` and preserve them across chained exchanges. Keep aliases
 stable so downstream workloads don't couple to exact issuer URLs.
+
+### Discovery URL override
+
+By default STS fetches issuer metadata from
+`<issuer>/.well-known/openid-configuration`, falling back to
+`<issuer>/.well-known/oauth-authorization-server`. If the issuer host is not
+reachable but its metadata is published elsewhere, set `discoveryUrl` to the
+full metadata URL. The document's `issuer` must still equal the configured
+`issuer`, and its `jwks_uri` must be reachable from STS.
 
 ## Signing-key encryption
 
