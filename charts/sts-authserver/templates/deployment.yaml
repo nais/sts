@@ -44,6 +44,10 @@ spec:
           env:
             - name: CONFIG_FILE
               value: /etc/sts/config.yaml
+            {{- if .Values.configOverridesConfigMap }}
+            - name: CONFIG_OVERRIDES_FILE
+              value: /etc/sts-overrides/config.yaml
+            {{- end }}
             {{- if .Values.postgresqlEnabled }}
             - name: DATABASE_URL
               valueFrom:
@@ -72,6 +76,11 @@ spec:
             - name: config
               mountPath: /etc/sts
               readOnly: true
+            {{- if .Values.configOverridesConfigMap }}
+            - name: config-overrides
+              mountPath: /etc/sts-overrides
+              readOnly: true
+            {{- end }}
             - name: encryption-key
               mountPath: /etc/sts-encryption
               readOnly: true
@@ -80,6 +89,13 @@ spec:
           secret:
             secretName: {{ include "sts.fullname" . }}-config
             defaultMode: 0440
+        {{- if .Values.configOverridesConfigMap }}
+        - name: config-overrides
+          configMap:
+            name: {{ .Values.configOverridesConfigMap | quote }}
+            optional: true
+            defaultMode: 0440
+        {{- end }}
         - name: encryption-key
           secret:
             secretName: {{ include "sts.fullname" . }}-encryption-key

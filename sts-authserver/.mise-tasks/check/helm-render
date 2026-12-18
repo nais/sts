@@ -38,6 +38,19 @@ helm template authserver ../charts/sts-authserver | yq -o=json | jq -s -e '
       any(.secret.secretName == $secret.metadata.name))
   ' >/dev/null
 
+# The overrides ConfigMap is mounted optionally and wired only when configured.
+helm template authserver ../charts/sts-authserver | yq -o=json | jq -s -e '
+    [.[] | select(.kind == "Deployment")][0].spec.template.spec |
+    all(.volumes[]; .name != "config-overrides") and
+    all(.containers[0].env[]; .name != "CONFIG_OVERRIDES_FILE")
+  ' >/dev/null
+helm template authserver ../charts/sts-authserver --set configOverridesConfigMap=sts-overrides | yq -o=json | jq -s -e '
+    [.[] | select(.kind == "Deployment")][0].spec.template.spec |
+    any(.volumes[]; .configMap.name == "sts-overrides" and .configMap.optional == true) and
+    any(.containers[0].volumeMounts[]; .name == "config-overrides" and .mountPath == "/etc/sts-overrides") and
+    any(.containers[0].env[]; . == {"name":"CONFIG_OVERRIDES_FILE","value":"/etc/sts-overrides/config.yaml"})
+  ' >/dev/null
+
 # Parse the embedded application config, not just the Kubernetes manifest.
 config_dir=$(mktemp -d)
 trap 'rm -rf "$config_dir"' EXIT

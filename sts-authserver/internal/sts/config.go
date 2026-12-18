@@ -46,18 +46,16 @@ func loadFile(path string) (Config, error) {
 		return Config{}, fmt.Errorf("apply config defaults: %w", err)
 	}
 
-	decoder := yaml.NewDecoder(file)
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&cfg); err != nil {
+	if err := decodeSingleDocument(file, &cfg); err != nil {
 		return Config{}, fmt.Errorf("decode config file: %w", err)
 	}
 
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return Config{}, fmt.Errorf("decode config file: multiple YAML documents are not supported")
+	if overridesPath := os.Getenv("CONFIG_OVERRIDES_FILE"); overridesPath != "" {
+		overrides, err := loadOverrides(overridesPath)
+		if err != nil {
+			return Config{}, err
 		}
-		return Config{}, fmt.Errorf("decode config file: %w", err)
+		overrides.apply(&cfg)
 	}
 
 	if databaseURL := os.Getenv("DATABASE_URL"); databaseURL != "" {
@@ -69,6 +67,25 @@ func loadFile(path string) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// decodeSingleDocument strictly decodes exactly one YAML document. It returns
+// io.EOF if the input is empty.
+func decodeSingleDocument(r io.Reader, out any) error {
+	decoder := yaml.NewDecoder(r)
+	decoder.KnownFields(true)
+	if err := decoder.Decode(out); err != nil {
+		return err
+	}
+
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("multiple YAML documents are not supported")
+		}
+		return err
+	}
+	return nil
 }
 
 func (c Config) validate() error {
