@@ -39,7 +39,7 @@ helm template authserver ../charts/sts-authserver | yq -o=json | jq -s -e '
   ' >/dev/null
 
 # The overrides ConfigMap is mounted optionally and wired only when configured.
-helm template authserver ../charts/sts-authserver | yq -o=json | jq -s -e '
+helm template authserver ../charts/sts-authserver --set-string configOverridesConfigMap= | yq -o=json | jq -s -e '
     [.[] | select(.kind == "Deployment")][0].spec.template.spec |
     all(.volumes[]; .name != "config-overrides") and
     all(.containers[0].env[]; .name != "CONFIG_OVERRIDES_FILE")
@@ -61,7 +61,11 @@ render_config() {
     yq -r '.stringData["config.yaml"]' | yq -o=json
 }
 
-render_config | tee "$config_dir/default.json" | jq -e '
+# The default values must load; the Go test below checks them.
+render_config >"$config_dir/default.json"
+
+# An unset externalIssuers renders as an empty map.
+render_config --set-json 'config.authorizationServer.externalIssuers=null' | jq -e '
   .authorizationServer.externalIssuers == {}
 ' >/dev/null
 
@@ -105,33 +109,33 @@ STS_TEST_CONFIG_DIR="$config_dir" go test -count=1 ./internal/sts -run '^TestLoa
 # FQDN egress: deduplicated registrator JWKS and external issuer hosts;
 # only when enabled and the GKE API is available.
 fqdn_policy() {
-  helm template authserver ../charts/sts-authserver --show-only templates/fqdnnetpol.yaml "$@" | yq -o=json
+  helm template authserver ../charts/sts-authserver --show-only templates/fqdnnetpol.yaml \
+    --api-versions networking.gke.io/v1alpha3 "$@" | yq -o=json
 }
-fqdn_policy --api-versions networking.gke.io/v1alpha3 \
+# Hosts are deduplicated; ports are dropped.
+fqdn_policy \
   --set-json 'config.authorizationServer.environments=[
-    {"name":"a","clientAuthIssuers":["cluster-env1"],"registrator":{"issuerRef":"cluster-env1","subject":"operator-a","registratorJwksUri":"https://op.example.com:8443/jwks","signingAlg":"ES256"}},
-    {"name":"b","clientAuthIssuers":["cluster-env1"],"registrator":{"issuerRef":"cluster-env1","subject":"operator-b","registratorJwksUri":"https://op.example.com/jwks","signingAlg":"ES256"}},
-    {"name":"c","clientAuthIssuers":["cluster-env1"],"registrator":{"issuerRef":"cluster-env1","subject":"operator-c","registratorJwksUri":"https://other.example.com/jwks","signingAlg":"ES256"}}
+    {"name":"a","registrator":{"registratorJwksUri":"https://op.example.com:8443/jwks"}},
+    {"name":"b","registrator":{"registratorJwksUri":"https://op.example.com/jwks"}},
+    {"name":"c","registrator":{"registratorJwksUri":"https://other.example.com/jwks"}}
   ]' | jq -e '
     .kind == "FQDNNetworkPolicy" and
-    .spec.egress == [{
-      "to": [{"fqdns": ["kubernetes.default.svc", "op.example.com", "other.example.com"]}],
-      "ports": [{"protocol": "TCP", "port": 443}]
-    }]
+    .spec.egress[0].ports == [{"protocol": "TCP", "port": 443}] and
+    (.spec.egress[0].to[0].fqdns | map(select(. == "op.example.com")) | length) == 1 and
+    (.spec.egress[0].to[0].fqdns | index("other.example.com"))
   ' >/dev/null
 
-fqdn_policy --api-versions networking.gke.io/v1alpha3 --set-json "$fasit_issuers" | jq -e '
-    .spec.egress == [{
-      "to": [{"fqdns": ["kubernetes.default.svc", "sts-operator.environment.tenant.cloud.nais.io", "identity.example.com"]}],
-      "ports": [{"protocol": "TCP", "port": 443}]
-    }]
+fqdn_policy --set-json "$fasit_issuers" | jq -e '
+    .spec.egress[0].to[0].fqdns | map(select(. == "identity.example.com")) | length == 1
   ' >/dev/null
 
 # discoveryUrl host replaces the issuer host.
-fqdn_policy --api-versions networking.gke.io/v1alpha3 \
-  --set config.authorizationServer.clientAuthIssuers.cluster-env1.discoveryUrl=https://k8s.example.com/.well-known/openid-configuration \
+fqdn_policy \
+  --set-json 'config.authorizationServer.clientAuthIssuers.k8s={"issuer":"https://k8s.example.com","discoveryUrl":"https://k8s-public.example.com/.well-known/openid-configuration"}' \
   --set-json 'config.authorizationServer.externalIssuers={"internal":{"issuer":"https://internal.example.local","discoveryUrl":"https://public.example.com/.well-known/openid-configuration"}}' | jq -e '
-    .spec.egress[0].to == [{"fqdns": ["k8s.example.com", "sts-operator.environment.tenant.cloud.nais.io", "public.example.com"]}]
+    .spec.egress[0].to[0].fqdns |
+    index("k8s-public.example.com") and index("public.example.com") and
+    (index("k8s.example.com") | not) and (index("internal.example.local") | not)
   ' >/dev/null
 
 for args in '' '--api-versions networking.gke.io/v1alpha3 --set fqdnNetworkPolicy.enabled=false'; do

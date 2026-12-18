@@ -14,7 +14,7 @@ config:
     # unreachable but its metadata is published elsewhere.
     # Leave unset to trust no external issuers.
     externalIssuers: null
-    tokenExpiry: "1h"
+    tokenExpiry: "15m"
     signingAlg: ES256
     clientAuthIssuers:
       cluster-env1:
