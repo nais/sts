@@ -44,7 +44,7 @@ jobs:
           # Delayed image builds calling this workflow must not restore older chart files.
           ref: main
           persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # ratchet:jdx/mise-action@v5
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # ratchet:jdx/mise-action@v5
         with:
           install_args: helm yq
       - name: Package chart
@@ -57,7 +57,7 @@ jobs:
         run: mise run --skip-tools ci:package-chart "$CHART" "$RELEASE_PREFIX"
       - name: Authenticate to Google Cloud
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # ratchet:google-github-actions/auth@v3
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # ratchet:google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ secrets.NAIS_IO_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ inputs.google-service-account }}@nais-io.iam.gserviceaccount.com
